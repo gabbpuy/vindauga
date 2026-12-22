@@ -34,14 +34,18 @@ class SigWinchHandler(WakeUpEventSource):
 
     @staticmethod
     def create() -> SigWinchHandler | None:
-        if not SigWinchHandler.instance:
-            old_handler = signal.signal(signal.SIGWINCH, SigWinchHandler.handleSignal)
-            try:
-                if handle := SysManualEvent.create_handle():
-                    return SigWinchHandler(handle, old_handler)
-            except OSError:
-                pass
-            signal.signal(signal.SIGWINCH, old_handler)
+        # The handler outlives a console that is restored, so the next console
+        # takes over the same one
+        if SigWinchHandler.instance:
+            return SigWinchHandler.instance
+
+        old_handler = signal.signal(signal.SIGWINCH, SigWinchHandler.handleSignal)
+        try:
+            if handle := SysManualEvent.create_handle():
+                return SigWinchHandler(handle, old_handler)
+        except OSError:
+            pass
+        signal.signal(signal.SIGWINCH, old_handler)
         return None
 
     def __del__(self) -> None:

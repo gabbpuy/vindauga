@@ -35,7 +35,7 @@ class MonoSelector(Cluster):
         self.value = 0
 
     def draw(self):
-        self.drawBox(self.button, '\x07')
+        self.drawBox(self.button, '•')
 
     def handleEvent(self, event: Event):
         """

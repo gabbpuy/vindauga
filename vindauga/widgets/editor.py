@@ -5,8 +5,6 @@ import logging
 import string
 from typing import List, Optional, Union, Tuple
 
-import wcwidth
-
 from vindauga.constants.command_codes import *
 from vindauga.constants.edit_command_codes import *
 from vindauga.constants.event_codes import *
@@ -228,26 +226,28 @@ class Editor(View):
     def charPos(self, p: int, target: int) -> int:
         pos = 0
         while p < target:
-            if self.bufChar(p) == '\x09':
-                pos += (self.tabSize - (pos % self.tabSize) - 1)
-
-            pos += 1
+            pos += self._charColumns(self.bufChar(p), pos)
             p += 1
         return pos
 
     def charPtr(self, p: int, target: int):
         pos = 0
 
-        while pos < target and p < self.bufLen and self.bufChar(p) not in ('\n', '\r'):
-            if self.bufChar(p) == '\x09':
-                pos += (self.tabSize - (pos % self.tabSize) - 1)
-
-            pos += 1
+        # Zero width characters at the target stay with the character before them
+        while p < self.bufLen and self.bufChar(p) not in ('\n', '\r'):
+            pos += self._charColumns(self.bufChar(p), pos)
+            if pos > target:
+                break
             p += 1
-
-        if pos > target:
-            p -= 1
         return p
+
+    def _charColumns(self, char: str, column: int) -> int:
+        """
+        Columns taken by `char` when it starts at `column`
+        """
+        if char == '\x09':
+            return self.tabSize - (column % self.tabSize)
+        return Text.columns(char)
 
     def clipCopy(self) -> bool:
         res = False
@@ -318,7 +318,7 @@ class Editor(View):
                 if i == cmYes:
                     self.lock()
                     try:
-                        self.insertText(self.replaceStr, wcwidth.wcswidth(self.replaceStr), False)
+                        self.insertText(self.replaceStr, len(self.replaceStr), False)
                         self.trackCursor(False)
                     finally:
                         self.unlock()
@@ -949,11 +949,9 @@ class Editor(View):
 
                 if char == '\t':
                     if X < width:
-                        # Fill to next tab stop (8-character intervals)
-                        while X % 8 != 0 and X < width:
-                            set_cell(drawBuf.data[X], ' ', current_color)
-                            X += 1
-                        if X < width:
+                        # Fill to the next tab stop
+                        end = min(X + self._charColumns(char, X), width)
+                        while X < end:
                             set_cell(drawBuf.data[X], ' ', current_color)
                             X += 1
                         P += 1

@@ -11,6 +11,7 @@ from vindauga.constants.state_flags import sfCursorVis, sfCursorIns, sfActive, s
 from vindauga.constants.validation_constants import vtGetData, vtSetData, vsOK
 from vindauga.events.event import Event
 from vindauga.utilities.input.key_utils import ctrlToArrow
+from vindauga.utilities.text.text import Text
 from vindauga.types.draw_buffer import DrawBuffer
 from vindauga.types.palette import Palette
 from vindauga.types.records.data_record import DataRecord
@@ -54,14 +55,14 @@ class State:
                 self.selStart = self.anchor
                 self.selEnd = self.pos
 
-    def selectAll(self, enable, size):
+    def selectAll(self, enable):
         self.selStart = 0
         if enable:
             self.pos = self.selEnd = len(self.data)
         else:
             self.pos = self.selEnd = 0
 
-        self.firstPos = max(0, self.pos - size.x + 2)
+        self.firstPos = 0
         self.anchor = 0
 
     def __repr__(self):
@@ -103,7 +104,8 @@ class InputLine(View):
 
         b.moveChar(0, ' ', color, self.size.x)
 
-        buf = ''.join(self.current.data[self.current.firstPos:self.current.firstPos + self.size.x - 2])
+        end = self.__fit(self.current.firstPos, self.size.x - 2)
+        buf = ''.join(self.current.data[self.current.firstPos:end])
 
         b.moveStr(1, buf, color)
 
@@ -113,8 +115,8 @@ class InputLine(View):
             b.moveChar(0, self.leftArrow, self.getColor(4), 1)
 
         if self.state & sfSelected:
-            left = self.current.selStart - self.current.firstPos
-            right = self.current.selEnd - self.current.firstPos
+            left = self.__column(self.current.selStart)
+            right = self.__column(self.current.selEnd)
 
             left = max(0, left)
             right = min(self.size.x - 2, right)
@@ -122,7 +124,7 @@ class InputLine(View):
                 b.moveChar(left + 1, 0, self.getColor(3), right - left)
 
         self.writeLine(0, 0, self.size.x, self.size.y, b)
-        self.setCursor(self.current.pos - self.current.firstPos + 1, 0)
+        self.setCursor(self.__column(self.current.pos) + 1, 0)
 
     def getData(self) -> DataRecord:
         rec = DataRecord()
@@ -241,14 +243,20 @@ class InputLine(View):
     def makeVisible(self):
         if self.current.firstPos > self.current.pos:
             self.current.firstPos = self.current.pos
-        i = self.current.pos - self.size.x + 2
-        if self.current.firstPos < i:
-            self.current.firstPos = i
+        # Scroll right until the text before the cursor fits
+        room = self.size.x - 2
+        first = self.current.pos
+        while first > self.current.firstPos:
+            room -= self._columns(first - 1, first)
+            if room < 0:
+                self.current.firstPos = first
+                break
+            first -= 1
         self.drawView()
 
     def selectAll(self, enable: bool):
-        self.current.selectAll(enable, self.size)
-        self.drawView()
+        self.current.selectAll(enable)
+        self.makeVisible()
 
     def setData(self, rec):
         if not self.validator or not self.validator.transfer(self.current.data, rec, vtSetData):
@@ -282,7 +290,7 @@ class InputLine(View):
             return self.current.firstPos > 0
 
         if delta > 0:
-            return (len(self.current.data) - self.current.firstPos + 2) > self.size.x
+            return self._columns(self.current.firstPos, len(self.current.data)) > self.size.x - 2
         return False
 
     def __mouseDelta(self, event: Event) -> int:
@@ -299,11 +307,34 @@ class InputLine(View):
         mouse = self.makeLocal(event.mouse.where)
 
         mouse.x = max(mouse.x, 1)
-        pos = mouse.x + self.current.firstPos - 1
+        return self.__fit(self.current.firstPos, mouse.x - 1)
 
-        pos = max(pos, 0)
-        pos = min(pos, len(self.current.data))
-        return pos
+    def _columns(self, start: int, end: int) -> int:
+        """
+        Screen columns taken by the characters from `start` up to `end`
+        """
+        return sum(Text.columns(char) for char in self.current.data[start:end])
+
+    def __column(self, index: int) -> int:
+        """
+        Column of `index` relative to the first character shown
+        """
+        first = self.current.firstPos
+        if index < first:
+            return -self._columns(index, first)
+        return self._columns(first, index)
+
+    def __fit(self, start: int, columns: int) -> int:
+        """
+        Index after the last character that fits in `columns`, counting from `start`
+        """
+        end = start
+        while end < len(self.current.data):
+            columns -= self._columns(end, end + 1)
+            if columns < 0:
+                break
+            end += 1
+        return end
 
     def __deleteSelect(self):
         self.current.deleteSelect()

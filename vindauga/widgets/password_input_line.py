@@ -12,3 +12,7 @@ class PasswordInputLine(InputLine):
             super().draw()
         finally:
             self.current.data = password
+
+    def _columns(self, start: int, end: int) -> int:
+        # Each character is shown as a single '*'
+        return len(self.current.data[start:end])

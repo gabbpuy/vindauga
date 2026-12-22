@@ -28,6 +28,15 @@ class Text:
             return len(text)
 
     @staticmethod
+    def columns(char: str) -> int:
+        """
+        Returns how many columns a character moves the cursor. Characters that
+        wcwidth has no width for, such as control characters, count as one.
+        """
+        width = Text.width(char)
+        return width if width >= 0 else 1
+
+    @staticmethod
     def measure(text: str) -> TextMetrics:
         """
         Returns the width, character count and grapheme count of text.
@@ -95,7 +104,7 @@ class Text:
 
         # Get width of this character
         char = text[index : index + char_len]
-        char_width = Text.width(char)
+        char_width = Text.columns(char)
 
         return True, index + char_len, char_width
 
@@ -261,6 +270,10 @@ class Text:
             return False, cell_index, text_index  # Not enough space
 
         char = text[text_index:new_text_index]
+
+        # A control character would act on the terminal, so draw a space for it
+        if Text.width(char) < 0:
+            char = ' '
 
         # Handle combining characters
         if char_width == 0 and cell_index > 0:
