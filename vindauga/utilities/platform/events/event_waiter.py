@@ -33,9 +33,10 @@ class EventWaiter:
             self.__wakeup = WakeUpEventSource(handle, None, None)
             self.add_source(self.__wakeup)
 
-    def __remove_source(self, size: int):
-        self.__sources = self.__sources[size:]
-        self.__poll_data.erase(size)
+    def __remove_source(self, index: int):
+        # Sources and their poll handles are parallel lists
+        del self.__sources[index]
+        self.__poll_data.erase(index)
 
     def __poll_sources(self, timeout_ms: int):
         for i in range(len(self.__poll_data)):
@@ -102,27 +103,13 @@ class EventWaiter:
     @remove_source.register
     def _(self, source: EventSource):
         if source in self.__sources:
-            self.__sources.remove(source)
-            # Also remove the handle from poll_data if it exists
-            if hasattr(source, 'handle') and source.handle in self.__poll_data.handles:
-                try:
-                    index = self.__poll_data.handles.index(source.handle)
-                    self.__poll_data.handles.pop(index)
-                    self.__poll_data.states.pop(index)
-                except (ValueError, IndexError, AttributeError):
-                    pass
-
-    @remove_source.register
-    def _(self, source: WakeUpEventSource):
-        if source in self.__sources:
-            self.__sources.remove(source)
+            self.__remove_source(self.__sources.index(source))
 
     @remove_source.register
     def _(self, source: int):
         try:
-            self.__poll_data.erase(source)
-            self.__sources = self.__sources[source:]
-        except (IndexError, AttributeError):
+            self.__remove_source(source)
+        except IndexError:
             pass
 
     @staticmethod

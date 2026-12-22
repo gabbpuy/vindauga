@@ -15,7 +15,7 @@ from vindauga.constants.keys import *
 from vindauga.constants.option_flags import ofSelectable
 from vindauga.constants.state_flags import sfVisible, sfCursorIns, sfActive, sfExposed
 from vindauga.events.event import Event
-from vindauga.utilities.screen.screen_cell import set_cell
+from vindauga.utilities.screen.screen_cell import ScreenCell, set_cell
 from vindauga.utilities.text.text import Text
 from vindauga.types.command_set import CommandSet
 from vindauga.types.palette import Palette
@@ -362,8 +362,17 @@ class Editor(View):
         for i in range(count):
             if y + i < self.size.y:
                 b = DrawBuffer()
-                self.formatLine(b, linePtr, self.size.x, color)
-                self.writeBuf(0, y + i, self.size.x, 1, b.data)
+                # Format from column 0, then show the part scrolled into view
+                width = self.delta.x + self.size.x
+                b.data.extend(ScreenCell() for _ in range(width - len(b.data)))
+                self.formatLine(b, linePtr, width, color)
+                visible = b.data[self.delta.x:width]
+                if visible and visible[0]._ch.is_wide_char_trail():
+                    # Scrolled halfway through a wide character
+                    attr = visible[0].attr
+                    visible[0] = ScreenCell()
+                    set_cell(visible[0], ' ', attr)
+                self.writeBuf(0, y + i, self.size.x, 1, visible)
                 linePtr = self.nextLine(linePtr)
 
     def find(self):
@@ -410,7 +419,9 @@ class Editor(View):
         if what == evMouseDown:
             self._handleMouseEvent(event, selectMode)
         elif what == evKeyDown:
-            if (event.keyDown.charScan.charCode == '\x09') or ('\x20' <= event.keyDown.charScan.charCode < '\xFF'):
+            char = event.keyDown.charScan.charCode
+            # Tab, or anything that isn't a C0/C1 control character
+            if char == '\x09' or (char >= ' ' and not '\x7f' <= char <= '\x9f'):
                 self._handleKeyDownEvent(centerCursor, event)
             else:
                 return

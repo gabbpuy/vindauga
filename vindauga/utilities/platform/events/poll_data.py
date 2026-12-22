@@ -14,9 +14,9 @@ class PollData:
         self.handles.append(handle)
         self.states.append(PollState.Nothing)
 
-    def erase(self, size: int):
-        self.handles = self.handles[size:]
-        self.states = self.states[size:]
+    def erase(self, index: int):
+        del self.handles[index]
+        del self.states[index]
 
     def __len__(self):
         return len(self.handles)

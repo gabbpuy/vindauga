@@ -6,7 +6,6 @@ from vindauga.constants.event_codes import evKeyDown
 from vindauga.constants.keys import kbShift, kbCtrlShift, kbAltShift, kbScrollState, kbNumState, kbCapsState, \
     kbEnhanced, kbCtrlZ, kbNoKey, kbLeft, kbLeftCtrl, kbRightAlt
 from vindauga.events.event import Event
-from vindauga.utilities.platform.codepage.codepage_translator import CodepageTranslator
 from vindauga.utilities.platform.events.input_state import InputState
 
 from .scan_code_tables import ALT_CVT, NORMAL_CVT, CTRL_CVT, SHIFT_CVT
@@ -70,7 +69,7 @@ def get_win32_key(key_event: KEY_EVENT_RECORD, event: Event, input_state: InputS
     ))
 
     if event.keyDown.textLength:
-        event.keyDown.charScan.charCode = CodepageTranslator().from_utf8(event.keyDown.getText())
+        event.keyDown.charScan.charCode = event.keyDown.getText()[:1] or '\x00'
         if key_event.wVirtualKeyCode == VK_MENU:
             event.keyDown.charScan.scanCode = 0
         if event.keyDown.charScan.charCode == 0 or event.keyDown.keyCode <= kbCtrlZ:

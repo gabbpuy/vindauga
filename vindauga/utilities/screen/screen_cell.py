@@ -32,6 +32,12 @@ class ScreenCell:
         """
         self._ch.move_char(value)
 
+    def copy(self) -> ScreenCell:
+        cell = ScreenCell()
+        cell._ch = self._ch.copy()
+        cell.attr = copy.copy(self.attr)
+        return cell
+
     def is_wide(self) -> bool:
         return self._ch.is_wide()
 

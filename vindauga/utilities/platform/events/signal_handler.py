@@ -56,10 +56,19 @@ class SignalHandler:
 
     @staticmethod
     def handle_signal(signum: int, _frame):
-        if SignalHandler.callback and not SignalHandler.oldHandlers[signum].running:
-            SignalHandler.oldHandlers[signum].running = True
-            SignalHandler.callback(True)
-            SignalHandler.callback(False)
+        state = SignalHandler.oldHandlers[signum]
+        callback = SignalHandler.callback
+        if callback and not state.running:
+            state.running = True
+            try:
+                callback(True)
+                # Let the previous handler terminate, suspend or raise
+                signal.signal(signum, state.old_handler or signal.SIG_DFL)
+                signal.raise_signal(signum)
+            finally:
+                signal.signal(signum, SignalHandler.handle_signal)
+                callback(False)
+                state.running = False
 
 
 def get_signal_handler() -> SignalHandler:

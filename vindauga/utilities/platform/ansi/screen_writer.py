@@ -23,11 +23,6 @@ class ScreenWriter:
         def data(self):
             return ''.join(self.__data)  # Join to string when accessed
 
-        @data.setter
-        def data(self, data: str):
-            self.__data.clear()
-            self.__data.extend(data)  # Store as single string in list
-
         def clear(self):
             self.__data.clear()
 
@@ -71,8 +66,8 @@ class ScreenWriter:
         elif pos.x != self.__caret_pos.x:
             self.__buf_write_CSI1(pos.x + 1, 'G')
             
-        buf, self.__last_attribute = convert_attributes(attribute, self.__last_attribute, self.__termcap, self.__buffer.data)
-        self.__buffer.data = buf  # Update buffer with new data
+        codes, self.__last_attribute = convert_attributes(attribute, self.__last_attribute, self.__termcap, '')
+        self.__buffer.push(codes)
         self.__buffer.push(text)
         # If the cell text has combining chars (multi-codepoint), the terminal's
         # cursor advance is unpredictable — force absolute position on next write.

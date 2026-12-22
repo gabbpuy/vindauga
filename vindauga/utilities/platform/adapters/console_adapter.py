@@ -19,6 +19,12 @@ class ConsoleAdapter:
     def resize(self, width: int, height: int):
         self.display.resize(width, height)
 
+    def suspend(self):
+        pass
+
+    def resume(self):
+        pass
+
     def is_alive(self) -> bool:
         return True
 

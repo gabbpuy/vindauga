@@ -48,6 +48,21 @@ class UnixConsoleAdapter(ConsoleAdapter):
         del self.display
         del self.input_state
 
+    def suspend(self):
+        """
+        Return the terminal to its normal state
+        """
+        self.input.suspend()
+        self.display.suspend()
+
+    def resume(self):
+        """
+        Take the terminal again and repaint
+        """
+        self.display.resume()
+        self.input.resume()
+        self.display_buffer.redraw_screen(self.display)
+
     def is_alive(self) -> bool:
         """
         Check if console is still functional

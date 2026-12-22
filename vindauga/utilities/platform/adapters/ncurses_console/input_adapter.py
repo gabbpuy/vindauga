@@ -11,7 +11,6 @@ from vindauga.events.key_down_event import KeyDownEvent
 from vindauga.events.mouse_event import MouseEvent
 from vindauga.utilities.platform.adapters.console_ctl import ConsoleCtl
 from vindauga.utilities.platform.adapters.input_adapter import InputAdapter
-from vindauga.utilities.platform.codepage.codepage_translator import CodepageTranslator
 from vindauga.utilities.platform.events.get_ch_buf import GetChBuf
 from vindauga.utilities.platform.events.input_state import InputState
 from vindauga.utilities.platform.events.parse_result import ParseResult
@@ -273,6 +272,14 @@ class NcursesInputAdapter(InputAdapter):
             # NOTE: Do not call term_io.key_mods_off() since we didn't call key_mods_on()
             term_io.consume_unprocessed_input(self._console_ctl, self._input_getter, self._input_state)
 
+    def suspend(self):
+        if self._mouse_enabled:
+            term_io.mouse_off(self._console_ctl)
+
+    def resume(self):
+        if self._mouse_enabled:
+            term_io.mouse_on(self._console_ctl)
+
     def has_pending_events(self) -> bool:
         """
         Check if input events are pending
@@ -344,7 +351,7 @@ class NcursesInputAdapter(InputAdapter):
                 event.keyDown = copy.copy(FROM_CURSES_KEY_CODE[keys[0]])
         elif curses.KEY_MAX < keys[0]:
             # Use keyname() to get string representation for high keys
-            key_name = curses.keyname(keys[0])
+            key_name = curses.keyname(keys[0]).decode('ascii', errors='replace')
             if key_name in FROM_CURSES_HIGH_KEY:
                 event.keyDown = copy.copy(FROM_CURSES_HIGH_KEY[key_name])
 
@@ -387,7 +394,7 @@ class NcursesInputAdapter(InputAdapter):
 
         try:
             text_str = key_event.text.decode('utf-8')
-            key_event.charScan.charCode = CodepageTranslator().from_utf8(text_str)
+            key_event.charScan.charCode = text_str
         except UnicodeDecodeError:
             logger.error('Failed to decode UTF-8 text: %s', key_event.text)
 

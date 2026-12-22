@@ -39,9 +39,11 @@ class Memo(Editor):
 
     def getData(self) -> DataRecord:
         rec = DataRecord()
-        # self.buffer is already a string, just use it directly
-        # Remove null terminators and trailing nulls
-        bufferStr = self.buffer.rstrip('\x00') if self.buffer else ''
+        # Join the text either side of the gap
+        bufferStr = ''
+        if self.buffer:
+            gapEnd = self.curPtr + self.gapLen
+            bufferStr = self.buffer[:self.curPtr] + self.buffer[gapEnd:gapEnd + self.bufLen - self.curPtr]
         data = MemoData(bufferStr)
         rec.value = data
         return rec

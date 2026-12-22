@@ -101,6 +101,16 @@ class NcursesDisplayAdapter(DisplayAdapter, metaclass=Singleton):
         """
         self.ansi_screen_writer.flush()
 
+    def suspend(self):
+        if self._stdscr:
+            curses.endwin()
+
+    def resume(self):
+        if self._stdscr:
+            # refresh() after endwin() restores the curses terminal modes
+            self._stdscr.refresh()
+            self.ansi_screen_writer.reset()
+
     def cleanup(self):
         """
         Cleanup curses display - restore terminal to normal state

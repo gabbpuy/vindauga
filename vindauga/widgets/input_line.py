@@ -191,8 +191,9 @@ class InputLine(View):
                 elif kc in (kbEnd, kbShiftEnd):
                     self.current.pos = len(self.current.data)
                 elif kc == kbBackSpace:
-                    self.__deleteSelect()
-                    if self.current.pos > 0:
+                    if self.current.selStart < self.current.selEnd:
+                        self.__deleteSelect()
+                    elif self.current.pos > 0:
                         del self.current.data[self.current.pos - 1]
                         self.current.pos -= 1
                         if self.current.firstPos > 0:

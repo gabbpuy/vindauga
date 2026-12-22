@@ -50,7 +50,17 @@ class DirectorySearchRecord:
 
     def _setStat(self):
         if self._name:
-            _stat = os.stat(self._name)
+            try:
+                _stat = os.stat(self._name)
+            except OSError:
+                try:
+                    # A broken symlink: describe the link itself
+                    _stat = os.lstat(self._name)
+                except OSError:
+                    # Gone since it was listed: keep the zeroed metadata
+                    self._statSet = True
+                    self._time = datetime.datetime.fromtimestamp(0)
+                    return
             self.setStatInfo(self._name, _stat)
 
     # Sort, directories first, then files

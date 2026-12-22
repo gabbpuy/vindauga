@@ -1,4 +1,5 @@
 # -*- coding: utf -*-
+from bisect import bisect_right
 from functools import cmp_to_key
 
 from .collection import Collection
@@ -28,8 +29,9 @@ class SortedCollection(Collection):
         self.sort()
 
     def append(self, value):
-        super().append(value)
-        self.sort()
+        # The list is already sorted, so find the slot rather than re-sorting
+        key = cmp_to_key(self._compare)
+        super().insert(bisect_right(self, key(value), key=key), value)
 
     def sort(self, reverse: bool = False):
         super().sort(key=cmp_to_key(self._compare), reverse=reverse)

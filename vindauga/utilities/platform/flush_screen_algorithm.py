@@ -48,7 +48,8 @@ class FlushScreenAlgorithm:
 
     def commit_dirty(self):
         cell_index = self.row_offset + self.x
-        self.display._flush_buffer[cell_index] = self.cell
+        # A copy: views go on modifying their cells in place
+        self.display._flush_buffer[cell_index] = self.cell.copy()
 
     def wide_can_overlap(self):
         return self.display._wide_overlapping

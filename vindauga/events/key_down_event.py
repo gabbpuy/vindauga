@@ -5,6 +5,11 @@ from vindauga.constants.event_codes import maxCharSize
 from .char_scan_type import CharScanType
 
 
+# Flags the key code of a character beyond Latin-1, so that its ordinal can't be
+# mistaken for a scan code (U+011B would otherwise read as kbEsc)
+WIDE_CHAR_KEY = 1 << 32
+
+
 class KeyDownEvent:
     __slots__ = ('charScan', 'controlKeyState', '__keyCode', 'text', 'textLength')
 
@@ -35,6 +40,9 @@ class KeyDownEvent:
 
     @property
     def keyCode(self):
+        char = ord(self.charScan.charCode)
+        if char > 0xFF:
+            return WIDE_CHAR_KEY | char << 8
         return int(self.charScan)
 
     @keyCode.setter
@@ -43,8 +51,12 @@ class KeyDownEvent:
         cs = self.charScan
         if isinstance(value, str):
             value = ord(value)
-        cs.charCode = chr(value & 0xFF)
-        cs.scanCode = (value >> 8) & 0xFF
+        if value & WIDE_CHAR_KEY:
+            cs.charCode = chr((value >> 8) & 0x1FFFFF)
+            cs.scanCode = 0
+        else:
+            cs.charCode = chr(value & 0xFF)
+            cs.scanCode = (value >> 8) & 0xFF
 
     def getText(self) -> str:
         if self.textLength == 0:

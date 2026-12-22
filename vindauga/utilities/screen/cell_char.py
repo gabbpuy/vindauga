@@ -18,6 +18,18 @@ class CellChar:
         self._text_length = 0
         self._flags = CellFlags.NONE
 
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, CellChar):
+            return NotImplemented
+        return self._flags == other._flags and self.get_text() == other.get_text()
+
+    def copy(self) -> 'CellChar':
+        ch = CellChar()
+        ch._text = self._text[:]
+        ch._text_length = self._text_length
+        ch._flags = self._flags
+        return ch
+
     def move_char(self, ch: str):
         if not ch:
             self._text = []

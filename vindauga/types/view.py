@@ -1054,10 +1054,10 @@ class View(VindaugaObject):
 
         :param event: Event to modify
         """
-        keyIsDown = True
-        while keyIsDown:
+        waiting = True
+        while waiting:
             self.getEvent(event)
-            keyIsDown = (event.what == evKeyDown)
+            waiting = event.what != evKeyDown
 
     def mouseEvent(self, event: Event, mask: int) -> bool:
         """
@@ -1493,8 +1493,9 @@ class View(VindaugaObject):
         saveBounds = self.getBounds()
         done = False
         while not done:
-            point = self.origin
-            size = self.size
+            # Copies: locate() must still see the old bounds to redraw
+            point = Point(self.origin.x, self.origin.y)
+            size = Point(self.size.x, self.size.y)
             self.keyEvent(event)
             kd = event.keyDown
             ckState = kd.controlKeyState

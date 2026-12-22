@@ -215,9 +215,10 @@ class ConsoleManager(metaclass=Singleton):
 
     @staticmethod
     def signal_callback(enter: bool):
-        instance: ConsoleManager = ConsoleManager()
-        if instance and not instance.console.lock.locked():
-            if enter:
-                instance.restore_console()
-            else:
-                instance.setup_console()
+        # Hand the terminal back without tearing the console down, so it can
+        # be taken again if the process carries on
+        console = ConsoleManager().console
+        if enter:
+            console.suspend()
+        else:
+            console.resume()
