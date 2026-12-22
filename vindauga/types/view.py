@@ -6,8 +6,6 @@ import logging
 import sys
 from typing import List, Optional, Set, Union
 
-import wcwidth
-
 from vindauga.constants.command_codes import (cmClose, cmNext, cmPrev, cmZoom, cmResize, cmReleasedFocus, cmCancel,
                                               cmReceivedFocus,
                                               hcNoContext, hcDragging
@@ -30,6 +28,7 @@ from vindauga.utilities.colours.attribute_pair import AttributePair
 from vindauga.utilities.colours.style_mask import StyleMask
 from vindauga.utilities.platform.system_interface import systemInterface
 from vindauga.utilities.screen.screen_cell import ScreenCell, set_cell, set_attr
+from vindauga.utilities.text.text import Text
 
 from .command_set import CommandSet
 from .cursor import Cursor
@@ -1257,11 +1256,14 @@ class View(VindaugaObject):
         if not text:
             return
 
-        textLen = wcwidth.wcswidth(text)
+        textLen = sum(map(Text.columns, text))
         attr = self.mapColor(color)
-        buf = [ScreenCell() for _ in range(textLen)]
-        for b, s in zip(buf, text):
-            set_cell(b, s, attr)
+        # The spare cell, which is never written, lets draw_str reach any
+        # combining marks that follow the last character.
+        buf = [ScreenCell() for _ in range(textLen + 1)]
+        for cell in buf:
+            set_attr(cell, attr)
+        Text.draw_str(buf, text)
         self.__writeView(x, x + textLen, y, buf)
 
     def at(self, index: int) -> View:
