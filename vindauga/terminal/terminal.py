@@ -81,7 +81,7 @@ STATE_TITLE_CHANGED = (1 << 8)
 
 class Terminal:
 
-    def __init__(self, width: int, height: int, flags: int, command=None, shell_type='pwsh', *commandArgs):
+    def __init__(self, width: int, height: int, flags: int, command=None, *commandArgs, shell_type='pwsh'):
         self.rows = height
         self.cols = width
         self.shell_type = shell_type
@@ -102,7 +102,8 @@ class Terminal:
         self.__ptyFd = None
         if command:
             self.command = command
-            self.commandArgs = [os.path.basename(command)]
+            # Windows puts the command in front itself; elsewhere argv[0] is ours to give
+            self.commandArgs = [] if PLATFORM_WINDOWS else [os.path.basename(command)]
             self.commandArgs.extend(commandArgs)
         else:
             self.command, self.commandArgs = self.getShell(self.shell_type)
@@ -381,15 +382,11 @@ class Terminal:
         """
         Delete Chars
         """
-        n = self.getNumber()
-        columns = self.cells[self.currRow]
-        for i in range(self.currCol, self.cols):
-            if i + n < self.cols:
-                columns[i] = columns[i + n]
-            else:
-                cell = columns[i]
-                cell.char = ' '
-                cell.attr = self._create_colour_attribute()
+        n = min(self.getNumber(), self.cols - self.currCol)
+        row = self.cells[self.currRow]
+        self._blankSplitChars(row, self.currCol, self.currCol + n)
+        del row[self.currCol:self.currCol + n]
+        row.extend(self._blankCells(n))
 
     def do_DECSTBM(self):
         """
@@ -494,14 +491,13 @@ class Terminal:
         """
         Insert Blank Chars
         """
-        n = self.getNumber()
-
-        columns = self.cells[self.currRow]
-        for i in range(self.cols - 1, self.currCol + n - 1, -1):
-            columns[i] = columns[i - n]
-
-        for i in range(self.currCol, self.currCol + n):
-            self._resetCell(columns[i])
+        n = min(self.getNumber(), self.cols - self.currCol)
+        row = self.cells[self.currRow]
+        # Don't leave half a wide character at the cursor or at the right edge
+        self._blankSplitChars(row, self.currCol, self.currCol)
+        self._blankSplitChars(row, self.cols - n, self.cols - n)
+        del row[self.cols - n:]
+        row[self.currCol:self.currCol] = self._blankCells(n)
 
     def do_IL(self):
         """
@@ -747,29 +743,29 @@ class Terminal:
 
     def putChar(self, c: str):
         """
-        Put a UTF-8 character, handling combining characters properly
+        Put a UTF-8 character, handling combining and wide characters
         """
-        if self.currCol >= self.cols:
+        width = Text.columns(c)
+        # A combining mark takes no column, so it never wraps
+        if width and self.currCol + width > self.cols:
             self.currCol = 0
             self.scrollDown()
 
-        cell = self.cells[self.currRow][self.currCol]
-        
-        # Check if this is a combining character (width = 0)
-        char_width = Text.width(c)
-        if char_width == 0 and self.currCol > 0:
-            # Combining character - add to previous cell
-            prev_cell = self.cells[self.currRow][self.currCol - 1]
-            if prev_cell.char:
-                prev_cell.char += c
-            return  # Don't advance cursor for combining characters
-        
-        # Normal character
-        cell.char = c
-        cell.attr = self._create_colour_attribute(attr=self.currAttr)
-        
-        # Advance cursor by character width (1 for normal chars, 2 for wide chars)
-        self.currCol += max(1, char_width)
+        row = self.cells[self.currRow]
+        if width:
+            self._blankSplitChars(row, self.currCol, self.currCol + width)
+        attr = self._create_colour_attribute(attr=self.currAttr)
+        _, self.currCol, _ = Text.draw_one(row, self.currCol, c, 0, attr)
+
+    def _blankSplitChars(self, row: list, start: int, end: int):
+        """
+        Blank the other half of any wide character that writing to the columns
+        from `start` up to `end` would cut in two.
+        """
+        if 0 < start < len(row) and row[start]._ch.is_wide_char_trail():
+            self._resetCell(row[start - 1])
+        if end < len(row) and row[end]._ch.is_wide_char_trail():
+            self._resetCell(row[end])
 
     def renderCtrlChar(self, c: str):
         if c == '\r':
@@ -928,7 +924,7 @@ class Terminal:
             return
 
         self.currRow = self.scrollMin
-        self.cells[self.scrollMin + 1:self.scrollMax] = self.cells[self.scrollMin:self.scrollMax - 1]
+        self.cells[self.scrollMin + 1: self.scrollMax + 1] = self.cells[self.scrollMin: self.scrollMax]
         # Create new row of ScreenCells
         new_row = []
         for _ in range(self.cols):
@@ -1030,6 +1026,12 @@ class Terminal:
     def _resetCell(self, cell: ScreenCell):
         cell.char = ' '
         cell.attr = self._create_colour_attribute()
+
+    def _blankCells(self, count: int) -> list:
+        cells = [ScreenCell() for _ in range(count)]
+        for cell in cells:
+            self._resetCell(cell)
+        return cells
 
     def _resetRow(self, rowNum: int):
         new_row = []

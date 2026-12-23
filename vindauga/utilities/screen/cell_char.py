@@ -31,6 +31,8 @@ class CellChar:
         return ch
 
     def move_char(self, ch: str):
+        # New content: the cell is no longer part of an earlier wide character
+        self._flags = CellFlags.NONE
         if not ch:
             self._text = []
             self._text_length = 0
@@ -61,7 +63,7 @@ class CellChar:
             self._textLength = 1 + (((mbc & 0xFF00) != 0) + ((mbc & 0xFF0000) != 0) + ((mbc & 0xFF000000) != 0))
 
     def move_wide_char_trail(self):
-        self._flags |= CellFlags.Trail
+        self._flags = CellFlags.Trail
         self._text = []
         self._text_length = 0
 
@@ -72,14 +74,12 @@ class CellChar:
         return bool(self._flags & CellFlags.Trail)
 
     def append_zero_width_char(self, mbc: str):
-        sz = self.size()
-        if len(mbc) < len(self._text) - sz:
-            if self._text[0] == '\x00':
-                self._text[0] = ' '
-
-            for i in range(len(mbc)):
-                self._text[i + sz] = mbc[i]
-            self._text_length += len(mbc)
+        """
+        Add a combining mark to the character in the cell, keeping its flags.
+        """
+        text = self.get_char() + mbc
+        self._text = list(text)
+        self._text_length = len(text)
 
     def get_text(self) -> str:
         return ''.join(self._text[: self._text_length])

@@ -236,7 +236,8 @@ class Text:
         text_pos = 0
         cell_pos = 0
 
-        while cell_pos < len(cells_span) and text_pos < len(visible_text):
+        # draw_one says when the cells are full; combining marks still fit then
+        while text_pos < len(visible_text):
             # Use draw_one for proper combining character handling
             success, new_cell_pos, new_text_pos = Text.draw_one(
                 cells_span, cell_pos, visible_text, text_pos, attr
@@ -259,7 +260,7 @@ class Text:
         Draw one character from text into cells.
         Returns (success, new_cell_index, new_text_index).
         """
-        if cell_index >= len(cells) or text_index >= len(text):
+        if not cells or text_index >= len(text):
             return False, cell_index, text_index
 
         success, new_text_index, char_width = Text.next_with_width(text, text_index)
@@ -277,10 +278,12 @@ class Text:
 
         # Handle combining characters
         if char_width == 0 and cell_index > 0:
-            # Combining character - add to previous cell
-            prev_cell = cells[cell_index - 1]
-            if prev_cell.char:
-                prev_cell.char += char
+            # Combining character - add to previous cell. A wide character's
+            # trail cells are empty and never shown, so step back past them.
+            prev = cell_index - 1
+            while prev > 0 and cells[prev]._ch.is_wide_char_trail():
+                prev -= 1
+            cells[prev]._ch.append_zero_width_char(char)
             return True, cell_index, new_text_index  # Don't advance cell_index
 
         if attr:
@@ -329,7 +332,7 @@ class Text:
         cell_pos = indent
         text_pos = 0
 
-        while cell_pos < len(cells) and text_pos < len(visible_text):
+        while text_pos < len(visible_text):
             success, new_cell_pos, new_text_pos = Text.draw_one(cells, cell_pos, visible_text, text_pos)
             if not success:
                 break

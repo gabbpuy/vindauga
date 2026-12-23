@@ -1258,9 +1258,7 @@ class View(VindaugaObject):
 
         textLen = sum(map(Text.columns, text))
         attr = self.mapColor(color)
-        # The spare cell, which is never written, lets draw_str reach any
-        # combining marks that follow the last character.
-        buf = [ScreenCell() for _ in range(textLen + 1)]
+        buf = [ScreenCell() for _ in range(textLen)]
         for cell in buf:
             set_attr(cell, attr)
         Text.draw_str(buf, text)
@@ -1388,6 +1386,8 @@ class View(VindaugaObject):
         if not (0 <= y < self.size.y):
             return
 
+        # Where buf[0] belongs, which may be left of the view
+        offset = left
         left = max(left, 0)
         right = min(right, self.size.x)
 
@@ -1395,7 +1395,7 @@ class View(VindaugaObject):
             return
 
         with self.context as context:
-            context.offset = left
+            context.offset = offset
             context.y = y
 
             self.savedBuffer = buf

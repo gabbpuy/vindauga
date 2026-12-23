@@ -7,7 +7,6 @@ import os
 import wcwidth
 
 from vindauga.constants.command_codes import cmPaste
-from vindauga.utilities.text.text import Text
 from vindauga.constants.event_codes import evMouseUp, evKeyDown, evMouseDown, evCommand, evMouseWheel
 from vindauga.constants.option_flags import ofSelectable
 from vindauga.constants.keys import *
@@ -98,20 +97,9 @@ class TerminalView(View):
         minX = min(self.size.x, self.terminal.cols)
         for y in range(minY):
             buffer = DrawBuffer()
-            x = 0
-            right = minX
-            while x < right:
-                cell = self.terminal.cells[y][x]
-                cell_char = cell.char
-                c_w = Text.width(cell_char) if cell_char else 1
-                colour_attr = cell.attr
-                buffer.putChar(x, cell_char, colour_attr)
-                if c_w and c_w > 0:
-                    buffer.putAttribute(x, colour_attr)
-                if c_w and c_w > 1:
-                    right -= (c_w - 1)
-                x += 1
-            self.writeLine(0, y, min(x, minX), 1, buffer)
+            # Copies keep the wide-character markers
+            buffer.data[:minX] = [cell.copy() for cell in self.terminal.cells[y][:minX]]
+            self.writeLine(0, y, minX, 1, buffer)
 
         # Set cursor position with bounds checking
         cursor_x = min(self.terminal.currCol, self.size.x - 1)
