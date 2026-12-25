@@ -80,7 +80,7 @@ class FileDialog(Dialog):
             self.insert(Button(r, self.openText, cmFileOpen, opt))
             opt = bfNormal
             r.topLeft.y += 3
-            r.bottomRight.x += 3
+            r.bottomRight.y += 3
 
         if options & fdOKButton:
             self.insert(Button(r, self.okText, cmFileOpen, opt))
@@ -97,6 +97,8 @@ class FileDialog(Dialog):
             self.insert(Button(r, self.clearText, cmFileClear, opt))
             r.topLeft.y += 3
             r.bottomRight.y += 3
+
+        self.insert(Button(r, self.cancelText, cmCancel, bfNormal))
 
         self.insert(FileInfoPane(Rect(1, 16, 48, 18)))
 

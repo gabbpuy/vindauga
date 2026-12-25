@@ -62,6 +62,11 @@ class FileEditor(Editor):
             logger.exception('Load File')
             self.setBufLen(0)
             return True
+        except UnicodeDecodeError:
+            logger.exception('Load File')
+            self.setBufLen(0)
+            Editor.editorDialog(edReadError, self.fileName)
+            return False
 
         # Read file content as string - matches new Editor string buffer
         self.buffer = content

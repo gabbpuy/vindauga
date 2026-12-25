@@ -214,8 +214,9 @@ class InputLine(View):
                 elif kc in (kbEnter, kbTab):
                     return
                 else:
-                    if event.keyDown.charScan.charCode >= ' ':
-                        if not self.insertChar(event.keyDown.charScan.charCode):
+                    char = event.keyDown.typed
+                    if char >= ' ':
+                        if not self.insertChar(char):
                             self.clearEvent(event)
                     else:
                         event.keyDown.keyCode = oldKeyCode

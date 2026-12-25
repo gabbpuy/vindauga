@@ -38,7 +38,7 @@ class Calculator(View):
         super().handleEvent(event)
 
         if event.what == evKeyboard:
-            self.calcKey(event.keyDown.charScan.charCode)
+            self.calcKey(event.keyDown.typed)
             self.clearEvent(event)
         elif event.what == evBroadcast:
             if event.message.command == cmCalcButton:

@@ -44,7 +44,7 @@ class InputRegex(InputLine):
 
     def handleEvent(self, event: Event):
         if self.state & sfSelected and event.what == evKeyDown:
-            key = event.keyDown.charScan.charCode
+            key = event.keyDown.typed
             if not iscntrl(key):
                 if self.newCase:
                     key = self.newCase(key)

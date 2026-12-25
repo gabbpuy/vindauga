@@ -64,8 +64,9 @@ class ComboViewer(ListViewer):
             self.clearEvent(event)
             return
         if event.what == evKeyDown:
-            if event.keyDown.charScan.charCode in string.printable and event.keyDown.keyCode != kbTab:
-                self.testChar += event.keyDown.charScan.charCode
+            char = event.keyDown.typed
+            if char >= ' ' and char in string.printable and event.keyDown.keyCode != kbTab:
+                self.testChar += char
                 tempData = self.collection.firstTextThat(self.matchChars, self.testChar)
                 if tempData:
                     self.focusItemNum(self.collection.indexOf(tempData))

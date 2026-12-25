@@ -8,12 +8,11 @@ from typing import Optional
 
 from vindauga.types.collections.file_collection import FileCollection
 from vindauga.constants.event_codes import evBroadcast
-from vindauga.constants.keys import kbShift
 from vindauga.constants.std_dialog_commands import cmFileFocused, cmFileDoubleClicked
 from vindauga.utilities.message import message
 from vindauga.utilities.filesystem.path_utils import isWild, fexpand, splitPath
 from vindauga.types.records.directory_search_record import DirectorySearchRecord
-from vindauga.types.records.search_record import FA_DIREC, SearchRecord
+from vindauga.types.records.search_record import FA_DIREC
 from vindauga.types.rect import Rect
 from vindauga.widgets.scroll_bar import ScrollBar
 from vindauga.widgets.sorted_list_box import SortedListBox
@@ -36,16 +35,6 @@ class FileList(SortedListBox):
 
     def consumesData(self) -> bool:
         return False
-
-    def _getKey(self, s: str) -> SearchRecord:
-        record = SearchRecord()
-
-        if self._shiftState & kbShift or (s and s[0] == '.'):
-            record.attr = FA_DIREC
-        else:
-            record.attr = 0
-        record.name = s.upper()
-        return record
 
     def getText(self, item: int, maxChars: int) -> str:
         f = self.getList()[item]

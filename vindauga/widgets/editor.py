@@ -419,9 +419,10 @@ class Editor(View):
         if what == evMouseDown:
             self._handleMouseEvent(event, selectMode)
         elif what == evKeyDown:
-            char = event.keyDown.charScan.charCode
-            # Tab, or anything that isn't a C0/C1 control character
-            if char == '\x09' or (char >= ' ' and not '\x7f' <= char <= '\x9f'):
+            char = event.keyDown.typed
+            # Tab, a pasted line break, or anything that isn't a C0/C1 control character
+            pastedBreak = char == '\n' and event.keyDown.controlKeyState & kbPaste
+            if char == '\x09' or pastedBreak or (char >= ' ' and not '\x7f' <= char <= '\x9f'):
                 self._handleKeyDownEvent(centerCursor, event)
             else:
                 return
@@ -1099,10 +1100,11 @@ class Editor(View):
     def _handleKeyDownEvent(self, centerCursor: bool, event: Event):
         self.lock()
         try:
-            if self.overwrite and not self.hasSelection():
+            char = event.keyDown.typed
+            if self.overwrite and not self.hasSelection() and char != '\n':
                 if self.curPtr != self.lineEnd(self.curPtr):
                     self.selEnd = self.nextChar(self.curPtr)
-            self.insertText(event.keyDown.charScan.charCode, 1, False)
+            self.insertText(char, 1, False)
             self.trackCursor(centerCursor)
         finally:
             self.unlock()

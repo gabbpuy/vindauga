@@ -25,7 +25,6 @@ class SortedListBox(ListBox):
 
     def __init__(self, bounds: Rect, numCols: int, scrollBar: ScrollBar = None):
         super().__init__(bounds, numCols, scrollBar)
-        self._shiftState = 0
         self.__searchPos = -1
 
         self.showCursor()
@@ -45,7 +44,8 @@ class SortedListBox(ListBox):
             self.__searchPos = -1
 
         if event.what == evKeyDown:
-            if event.keyDown.charScan.charCode:
+            char = event.keyDown.typed
+            if char >= ' ' or event.keyDown.keyCode == kbBackSpace:
                 value = self.focused
 
                 curString = ''
@@ -59,38 +59,35 @@ class SortedListBox(ListBox):
                     if self.__searchPos == -1:
                         return
                     self.__searchPos -= 1
-
-                    if self.__searchPos == -1:
-                        self._shiftState = event.keyDown.controlKeyState
                     curString = curString[:self.__searchPos + 1]
 
-                elif event.keyDown.charScan.charCode == '.':
+                elif char == '.' and '.' in curString:
+                    # Skip ahead to the extension of the current item
                     self.__searchPos = curString.find('.')
                 else:
                     self.__searchPos += 1
-                    if self.__searchPos == 0:
-                        self._shiftState = event.keyDown.controlKeyState
+                    curString = curString[:self.__searchPos] + char
 
-                    curString = curString[:self.__searchPos] + event.keyDown.charScan.charCode
-
-                k = self._getKey(curString)
-                value = self.getList().search(k)
+                value = self.__find(curString[:self.__searchPos + 1])
 
                 if value < self._range:
-                    newString = self.getText(value, 255)
-                    if _equal(curString, newString, self.__searchPos + 1):
-                        if value != oldValue:
-                            self.focusItem(value)
-                            self.setCursor(self.cursor.x + self.__searchPos + 1, self.cursor.y)
-                        else:
-                            self.setCursor(self.cursor.x + (self.__searchPos - oldPos), self.cursor.y)
+                    if value != oldValue:
+                        self.focusItem(value)
+                        self.setCursor(self.cursor.x + self.__searchPos + 1, self.cursor.y)
                     else:
-                        self.__searchPos = oldPos
+                        self.setCursor(self.cursor.x + (self.__searchPos - oldPos), self.cursor.y)
                 else:
                     self.__searchPos = oldPos
 
-                if self.__searchPos != oldPos or event.keyDown.charScan.charCode.isalpha():
+                if self.__searchPos != oldPos or char.isalpha():
                     self.clearEvent(event)
 
-    def _getKey(self, s: str) -> str:
-        return s
+    def __find(self, prefix: str) -> int:
+        """
+        Index of the first item, in the order shown, that starts with `prefix`,
+        ignoring case. Returns the number of items if there is none.
+        """
+        for item in range(self._range):
+            if _equal(prefix, self.getText(item, 255), len(prefix)):
+                return item
+        return self._range

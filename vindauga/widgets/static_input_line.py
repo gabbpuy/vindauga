@@ -36,10 +36,10 @@ class StaticInputLine(InputRegex):
                 super().handleEvent(event)
                 return
 
-            charCode = event.keyDown.charScan.charCode
+            charCode = event.keyDown.typed
             ekk = event.keyDown.keyCode
-            if charCode in string.printable and ekk not in {kbEnter, kbTab}:
-                self.searchString += event.keyDown.charScan.charCode
+            if charCode >= ' ' and charCode in string.printable and ekk not in {kbEnter, kbTab}:
+                self.searchString += charCode
                 tempData = self.collection.firstThat(self.matchChars, self.searchString)
                 if tempData:
                     self.setData(tempData)

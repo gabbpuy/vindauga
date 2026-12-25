@@ -60,6 +60,10 @@ class FileViewer(Scroller):
             messageBox(_('Invalid drive or directory'), mfError, [mfOKButton,])
             self.isValid = False
             return
+        except UnicodeDecodeError:
+            messageBox(_('File is not valid UTF-8'), mfError, [mfOKButton,])
+            self.isValid = False
+            return
         if self.wrap:
             wrapped = (
                 textwrap.wrap(line + '\n', self.size.x - 1, expand_tabs=True, tabsize=4)

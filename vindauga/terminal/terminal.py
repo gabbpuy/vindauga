@@ -13,6 +13,7 @@ import platform
 import select
 from signal import *
 import struct
+import time
 from typing import Tuple, Union
 
 from vindauga.utilities.text.text import Text
@@ -64,6 +65,9 @@ logger = logging.getLogger(__name__)
 
 defaultFg = 7
 defaultBg = 0
+
+# Longest readPipe() keeps reading before letting the interface run again
+READ_BUDGET_SECONDS = 0.05
 
 MAX_CSI_ESC_PARAMS = 32
 ESC_SEQ_BUF_SIZE = 128
@@ -129,7 +133,7 @@ class Terminal:
                 row.append(cell)
             self.cells.append(row)
         self.executeCommand()
-        atexit.register(self._destroy, self.__childPid)
+        atexit.register(self._killChild)
 
         from .terminal_view import TerminalView
         if not TerminalView.OriginalSignals:
@@ -192,14 +196,19 @@ class Terminal:
 
             if not self.__childPid:
                 # Child
-                env = os.environ.copy()
-                env['TERM'] = 'rxvt'
-                env['COLUMNS'] = str(self.cols)
-                env['LINES'] = str(self.rows)
-                env["LANG"] = 'en_US.UTF-8'
-                env["LC_CTYPE"] = 'en_US.UTF-8'
-                logger.info('Executing %s, %s', self.command, self.commandArgs)
-                execvpe(self.command, self.commandArgs, env=env)
+                try:
+                    env = os.environ.copy()
+                    env['TERM'] = 'rxvt'
+                    env['COLUMNS'] = str(self.cols)
+                    env['LINES'] = str(self.rows)
+                    env["LANG"] = 'en_US.UTF-8'
+                    env["LC_CTYPE"] = 'en_US.UTF-8'
+                    logger.info('Executing %s, %s', self.command, self.commandArgs)
+                    execvpe(self.command, self.commandArgs, env=env)
+                except BaseException as e:
+                    os.write(2, f'Cannot run {self.command}: {e}\r\n'.encode())
+                finally:
+                    os._exit(127)
 
             if self.__childPid == -1:
                 raise RuntimeError
@@ -212,18 +221,22 @@ class Terminal:
                 logger.error("*** __ptyFd is None, raising RuntimeError")
                 raise RuntimeError
 
-    @staticmethod
-    def _destroy(pid):
-        try:
-            kill(pid, SIGKILL)
-        except:
-            pass
+    def _signalChild(self, signum: int):
+        # A pid of 0 or -1 would signal our process group, or every process we own.
+        # (On Windows the child is a WindowsShell, which takes no signals.)
+        if isinstance(self.__childPid, int) and self.__childPid > 0:
+            try:
+                kill(self.__childPid, signum)
+            except OSError:
+                pass
+
+    def _killChild(self):
+        if not PLATFORM_WINDOWS:
+            self._signalChild(SIGKILL)
 
     def destroy(self):
-        try:
-            kill(self.__childPid, SIGKILL)
-        except:
-            pass
+        self._killChild()
+        atexit.unregister(self._killChild)
         from .terminal_view import TerminalView
         if not TerminalView.ActiveTerminals:
             # Restore original signal handlers, we were the last terminal
@@ -373,9 +386,9 @@ class Terminal:
             self.currRow -= n
             self.currCol = 0
         elif verb in 'G`':
-            self.currCol = self.csiParam[0] - 1
+            self.currCol = n - 1
         elif verb == 'd':
-            self.currRow = self.csiParam[0] - 1
+            self.currRow = n - 1
         self.clampCursorToBounds()
 
     def do_DCH(self):
@@ -401,8 +414,8 @@ class Terminal:
             newTop = self.csiParam[0] - 1
             newBottom = self.csiParam[1] - 1
 
-        newTop = max(min(self.rows, newTop), 0)
-        newBottom = max(min(self.rows, newBottom), 0)
+        newTop = max(min(self.rows - 1, newTop), 0)
+        newBottom = max(min(self.rows - 1, newBottom), 0)
 
         if newTop > newBottom:
             return
@@ -453,7 +466,7 @@ class Terminal:
             endCol = self.cols - 1
         elif self.csiParam and self.csiParam[0] == 1:
             endRow = self.currRow
-            endCol = self.currCol
+            endCol = min(self.currCol, self.cols - 1)
         else:
             startRow = self.currRow
             startCol = self.currCol
@@ -462,7 +475,9 @@ class Terminal:
 
         for r in range(startRow, endRow + 1):
             columns = self.cells[r]
-            for c in range(startCol, endCol + 1):
+            first = startCol if r == startRow else 0
+            last = endCol if r == endRow else self.cols - 1
+            for c in range(first, last + 1):
                 self._resetCell(columns[c])
 
     def do_EL(self):
@@ -475,7 +490,7 @@ class Terminal:
 
         if cmd == 1:
             eraseStart = 0
-            eraseEnd = self.currCol
+            eraseEnd = min(self.currCol, self.cols - 1)
         elif cmd == 2:
             eraseStart = 0
             eraseEnd = self.cols - 1
@@ -884,6 +899,8 @@ class Terminal:
 
         if not self.state & STATE_SCROLL_SHORT:
             self.scrollMax = height - 1
+        self.scrollMax = min(self.scrollMax, height - 1)
+        self.scrollMin = min(self.scrollMin, self.scrollMax)
 
         self.clampCursorToBounds()
         if deltaX > 0:
@@ -900,7 +917,7 @@ class Terminal:
         if not PLATFORM_WINDOWS:
             b = struct.pack('HHHH', height, width, 0, 0)
             fcntl.ioctl(self.__ptyFd, termios.TIOCSWINSZ, b)
-            kill(self.__childPid, SIGWINCH)
+            self._signalChild(SIGWINCH)
 
     def scrollDown(self):
         self.currRow += 1
@@ -942,24 +959,28 @@ class Terminal:
 
     if not PLATFORM_WINDOWS:
         def readPipe(self) -> int:
-            if self.__ptyFd < 0:
+            if self.__ptyFd < 0 or self.__childPid <= 0:
                 return -1
 
             try:
                 childPid, status = waitpid(self.__childPid, os.WNOHANG)
             except ChildProcessError:
+                self.__childPid = -1
                 self.state |= STATE_CHILD_EXITED
                 return -1
 
             if childPid in {self.__childPid, -1}:
                 logger.info('waitpid returns: %s', childPid)
+                # Collected: the number may now belong to someone else
+                self.__childPid = -1
                 self.state |= STATE_CHILD_EXITED
                 return -1
 
             poller = select.poll()
             poller.register(self.__ptyFd, select.POLLIN)
             count = 0
-            while poller.poll(5):
+            deadline = time.monotonic() + READ_BUDGET_SECONDS
+            while time.monotonic() < deadline and poller.poll(5):
                 try:
                     # Read raw bytes and let Text class handle UTF-8 decoding
                     buffer = os.read(self.__ptyFd, 16380)

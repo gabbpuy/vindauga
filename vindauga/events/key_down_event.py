@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 from vindauga.constants.event_codes import maxCharSize
+from vindauga.constants.keys import kbPaste
 
 from .char_scan_type import CharScanType
 
@@ -57,6 +58,16 @@ class KeyDownEvent:
         else:
             cs.charCode = chr(value & 0xFF)
             cs.scanCode = (value >> 8) & 0xFF
+
+    @property
+    def typed(self) -> str:
+        """
+        The character typed or pasted, or NUL if there is none. Paste events
+        carry it only in `text`, so that they can't set off shortcuts.
+        """
+        if self.controlKeyState & kbPaste:
+            return self.getText()[:1] or '\x00'
+        return self.charScan.charCode
 
     def getText(self) -> str:
         if self.textLength == 0:

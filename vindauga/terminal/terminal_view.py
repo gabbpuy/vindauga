@@ -2,7 +2,6 @@
 from __future__ import annotations
 import curses
 import logging
-import os
 
 import wcwidth
 
@@ -121,7 +120,7 @@ class TerminalView(View):
         ch = [0, 0]
 
         if event.what == evKeyDown:
-            ch[0] = event.keyDown.charScan.charCode
+            ch[0] = event.keyDown.typed
             if ord(ch[0]) in {-1, 0}:
                 ch = self.decodeKey(event.keyDown.keyCode)
             if ch[0] != -1:
@@ -158,17 +157,17 @@ class TerminalView(View):
             b = chr(97)
         elif not (mb & 7):
             b = chr(35)
-        bx = chr(local.x + 33)
-        by = chr(local.y + 33)
-        buffer = bytes(f'\033[M{b}{bx}{by}')
-        os.write(self.terminal.ptyFd, buffer)
+        # One byte per value in this protocol, so it can't go past 255
+        bx = chr(min(local.x + 33, 255))
+        by = chr(min(local.y + 33, 255))
+        self.terminal.writePipe(f'\033[M{b}{bx}{by}'.encode('latin-1'))
 
     def tryPaste(self, event: Event, clip: int):
         if clip and not event.mouse.buttons & 2:
             return
         buffer = self.__clipboard.receiveFromClipboard()
         if buffer:
-            os.write(self.terminal.ptyFd, buffer)
+            self.terminal.writePipe(buffer)
 
     def changeSize(self, s: Point):
         self.terminal.resize(s.x - 2, s.y - 2)

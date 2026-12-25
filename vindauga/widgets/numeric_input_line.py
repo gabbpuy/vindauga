@@ -53,13 +53,14 @@ class NumericInputLine(InputLine):
             elif keyCode not in {kbShiftTab, kbTab, kbBackSpace, kbEnter, kbEsc, kbDel,
                                  kbLeft, kbShiftLeft, kbRight, kbShiftRight,
                                  kbHome, kbShiftHome, kbEnd, kbShiftEnd, kbIns, kbCtrlY}:
-                if event.keyDown.charScan.charCode:
+                # Only characters are checked: shortcuts carry NUL or a control code
+                if event.keyDown.typed >= ' ':
                     if not self.isValidChar(event):
                         self.clearEvent(event)
         super().handleEvent(event)
 
     def isValidChar(self, event: Event) -> bool:
-        key = event.keyDown.charScan.charCode
+        key = event.keyDown.typed
         if key in string.digits:
             return True
 
@@ -98,10 +99,12 @@ class NumericInputLine(InputLine):
         super().setData(v)
 
     def _toNumber(self):
-        s = self.getDataString() or '0'
-        if self.inputType == NumericInputType.FloatingPoint:
-            return float(s)
-        return int(s)
+        convert = float if self.inputType == NumericInputType.FloatingPoint else int
+        try:
+            return convert(self.getDataString())
+        except ValueError:
+            # Empty, or only part of a number so far, such as '-'
+            return convert(0)
 
     def getData(self) -> DataRecord:
         rec = DataRecord()
