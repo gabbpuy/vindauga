@@ -14,7 +14,7 @@ import select
 from signal import *
 import struct
 import time
-from typing import Tuple, Union
+from typing import Optional, Tuple, Union
 
 from vindauga.utilities.text.text import Text
 from vindauga.utilities.screen.screen_cell import ScreenCell
@@ -69,6 +69,13 @@ defaultBg = 0
 # Longest readPipe() keeps reading before letting the interface run again
 READ_BUDGET_SECONDS = 0.05
 
+# The 16 ANSI colours and the levels of the 6x6x6 cube in the 256-colour palette
+ANSI_RGB = (
+    (0, 0, 0), (205, 0, 0), (0, 205, 0), (205, 205, 0), (0, 0, 238), (205, 0, 205), (0, 205, 205), (229, 229, 229),
+    (127, 127, 127), (255, 0, 0), (0, 255, 0), (255, 255, 0), (92, 92, 255), (255, 0, 255), (0, 255, 255),
+    (255, 255, 255))
+CUBE_LEVELS = (0, 95, 135, 175, 215, 255)
+
 MAX_CSI_ESC_PARAMS = 32
 ESC_SEQ_BUF_SIZE = 128
 
@@ -103,7 +110,7 @@ class Terminal:
         self.fg = defaultFg
         self.bg = defaultBg
         self.__childPid = -1
-        self.__ptyFd = None
+        self.__ptyFd = -1
         if command:
             self.command = command
             # Windows puts the command in front itself; elsewhere argv[0] is ours to give
@@ -155,9 +162,12 @@ class Terminal:
         
         # Add terminal attributes like reverse, bold, etc.
         if attr & curses.A_REVERSE:
-            bios_attr = ((bios_attr & 0x0F) << 4) | ((bios_attr & 0xF0) >> 4)
+            # The high-intensity bits are left out: in the background they mean blink
+            bios_attr = ((bios_attr & 0x07) << 4) | ((bios_attr & 0x70) >> 4)
         if attr & curses.A_BOLD:
             bios_attr |= 0x08  # High intensity
+        if attr & curses.A_BLINK:
+            bios_attr |= 0x80
 
         if bios_attr not in self._color_cache:
             self._color_cache[bios_attr] = ColourAttribute.from_bios(bios_attr)
@@ -237,6 +247,12 @@ class Terminal:
     def destroy(self):
         self._killChild()
         atexit.unregister(self._killChild)
+        if not PLATFORM_WINDOWS and self.__ptyFd >= 0:
+            try:
+                os.close(self.__ptyFd)
+            except OSError:
+                pass
+            self.__ptyFd = -1
         from .terminal_view import TerminalView
         if not TerminalView.ActiveTerminals:
             # Restore original signal handlers, we were the last terminal
@@ -275,11 +291,39 @@ class Terminal:
         """
         return self.colors
 
+    @staticmethod
+    def _withoutColons(body: str) -> str:
+        """
+        Rewrite the colon-separated SGR parameters in `body` in the semicolon
+        form, leaving out the ones that are not supported
+        """
+        params = []
+        for param in body.split(';'):
+            head, *rest = param.split(':')
+            if not rest:
+                params.append(head)
+            elif head in {'38', '48'} and rest[0] == '5' and len(rest) >= 2:
+                params += [head, '5', rest[1]]
+            elif head in {'38', '48'} and rest[0] == '2' and len(rest) >= 4:
+                # A colour space identifier may come before red, green and blue
+                params += [head, '2'] + (rest[2:5] if len(rest) >= 5 else rest[1:4])
+            elif head == '4':
+                # Underline style, where 0 means none
+                params.append('24' if rest[0] == '0' else head)
+        return ';'.join(params)
+
     def startCSI(self):
         verb = self.escBuf[-1]
         self.csiParam = []
 
-        for p in self.escBuf[1:-1]:
+        body = self.escBuf[1:-1]
+        if verb == 'm' and ':' in body:
+            body = self._withoutColons(body)
+            if not body:
+                # Nothing that is supported; no parameters would mean reset
+                return
+
+        for p in body:
             if not ('0' <= p <= '9' or p in {';', '?'}):
                 break
             if p == '?':
@@ -288,6 +332,8 @@ class Terminal:
             if p == ';':
                 if len(self.csiParam) >= MAX_CSI_ESC_PARAMS:
                     return
+                if not self.csiParam:
+                    self.csiParam.append(0)
                 self.csiParam.append(0)
             else:
                 if not self.csiParam:
@@ -347,16 +393,12 @@ class Terminal:
 
     def do_CUP(self):
         """
-        Move Cursor
+        Move Cursor. A missing or zero row or column means the first one.
         """
-        if not self.csiParam:
-            self.currRow = 0
-            self.currCol = 0
-            return
-        if len(self.csiParam) < 2:
-            return
-        self.currRow = self.csiParam[0] - 1
-        self.currCol = self.csiParam[1] - 1
+        row = self.csiParam[0] if self.csiParam else 1
+        col = self.csiParam[1] if len(self.csiParam) > 1 else 1
+        self.currRow = row - 1
+        self.currCol = col - 1
         self.clampCursorToBounds()
 
     def do_CUx(self, verb: str):
@@ -542,94 +584,101 @@ class Terminal:
         """
         Set Graphics
         """
-        if not self.csiParam:
-            # Reset
-            self.currAttr = curses.A_NORMAL
-            self.colors = defaultFg | (defaultBg << 4)
-            self.fg = 7
-            self.bg = 0
-            return
-
-        for param in self.csiParam:
+        # No parameters means reset
+        params = iter(self.csiParam or [0])
+        for param in params:
             if param == 0:
                 # Reset
                 self.currAttr = curses.A_NORMAL
-                self.colors = defaultFg | (defaultBg << 4)
-                self.fg = 7
-                self.bg = 0
-                continue
-
-            if param in {1, 2, 4}:
+                self.fg = defaultFg
+                self.bg = defaultBg
+            elif param in {1, 2, 4}:
                 # 1=bold, 4=underline
                 self.currAttr |= curses.A_BOLD
-                self.colors |= 8
-                continue
-
-            if param == 5:
+            elif param == 5:
                 # Blink
                 self.currAttr |= curses.A_BLINK
-                self.colors |= 128
-                continue
-
-            if param == 7:
+            elif param == 7:
                 # Reverse
                 self.currAttr |= curses.A_REVERSE
-                continue
-
-            if param == 27:
-                # Reverse Off
-                self.currAttr &= ~curses.A_REVERSE
-                continue
-
-            if param == 8:
+            elif param == 8:
                 # Invisible
                 self.currAttr |= curses.A_INVIS
-                continue
-
-            if param == 10:
+            elif param == 10:
                 self.state &= ~STATE_ALT_CHARSET
-                continue
-
-            if param == 11:
+            elif param == 11:
                 self.state |= STATE_ALT_CHARSET
-                continue
-
-            if param in {22, 24}:
+            elif param in {22, 24}:
                 # Bold/Underline Off
                 self.currAttr &= ~curses.A_BOLD
-                self.colors &= ~8
-                continue
-
-            if param == 25:
+            elif param == 25:
                 # Blink Off
                 self.currAttr &= ~curses.A_BLINK
-                self.colors &= ~128
-                continue
-
-            if param == 28:
+            elif param == 27:
+                # Reverse Off
+                self.currAttr &= ~curses.A_REVERSE
+            elif param == 28:
                 # Invisible Off
                 self.currAttr &= ~curses.A_INVIS
-                continue
-
-            if 30 <= param <= 37:
+            elif param in {38, 48}:
+                # 256-colour or RGB; the background has no bright colours
+                colour = self._extendedColour(params, 16 if param == 38 else 8)
+                if colour is None:
+                    break
+                if param == 38:
+                    self.fg = colour
+                else:
+                    self.bg = colour
+            elif 30 <= param <= 37:
                 # Set fg color
                 self.fg = self.colorValues[param - 30] & 0xF
             elif 40 <= param <= 47:
                 # set bg color
                 self.bg = self.colorValues[param - 40] & 0x7
             elif 90 <= param <= 97:
-                self.fg = self.colorValues[param - 90] & 0xF
-                self.currAttr |= curses.A_BOLD
+                # Bright fg color: part of the colour, unlike bold, so the next
+                # colour replaces it
+                self.fg = self.colorValues[param - 90] | 0x8
             elif 100 <= param <= 107:
+                # Bright bg color: there is none, that bit means blink
                 self.bg = self.colorValues[param - 100] & 0x7
-                self.currAttr |= curses.A_BOLD
             elif param == 39:
                 # Reset fg
                 self.fg = defaultFg
             elif param == 49:
                 self.bg = defaultBg
 
-            self.colors = self._create_colour_attribute(self.fg, self.bg, self.currAttr)
+        # Looked up afresh from the state, and never changed in place: cells and
+        # the cache share these objects
+        self.colors = self._create_colour_attribute(self.fg, self.bg, self.currAttr)
+
+    def _extendedColour(self, params, count: int) -> Optional[int]:
+        """
+        Read the rest of an SGR 38 or 48 sequence from `params`, and return the
+        nearest of the first `count` ANSI colours, or None if it is not complete
+        """
+        mode = next(params, None)
+        if mode == 5:
+            n = next(params, None)
+            if n is None or n > 255:
+                return None
+            if n < 16:
+                index = n % count
+                return self.colorValues[index % 8] | (index & 8)
+            if n < 232:
+                n -= 16
+                rgb = tuple(CUBE_LEVELS[v] for v in (n // 36, n // 6 % 6, n % 6))
+            else:
+                rgb = (8 + 10 * (n - 232),) * 3
+        elif mode == 2:
+            rgb = tuple(itertools.islice(params, 3))
+            if len(rgb) < 3:
+                return None
+        else:
+            return None
+
+        index = min(range(count), key=lambda i: sum((a - b) ** 2 for a, b in zip(ANSI_RGB[i], rgb)))
+        return self.colorValues[index % 8] | (index & 8)
 
     def do_DEC_RM(self):
         """
@@ -867,11 +916,10 @@ class Terminal:
         startX = self.cols
         startY = self.rows
 
-        if deltaY < 0:
-            cells = self.cells[-deltaY:]
-            self.currRow += deltaY
-        else:
-            cells = self.cells[:]
+        # Scroll off the top only what it takes to keep the cursor on screen
+        drop = max(0, self.currRow - (height - 1))
+        cells = self.cells[drop:]
+        self.currRow -= drop
 
         # Initialize cells with ScreenCell objects
         self.cells = []
@@ -914,7 +962,7 @@ class Terminal:
         if self.currCol >= self.cols:
             self.currCol = 0
 
-        if not PLATFORM_WINDOWS:
+        if not PLATFORM_WINDOWS and self.__ptyFd >= 0:
             b = struct.pack('HHHH', height, width, 0, 0)
             fcntl.ioctl(self.__ptyFd, termios.TIOCSWINSZ, b)
             self._signalChild(SIGWINCH)
@@ -1031,6 +1079,9 @@ class Terminal:
 
     if not PLATFORM_WINDOWS:
         def writePipe(self, keyCode):
+            if self.__ptyFd < 0:
+                # Closed
+                return
             if not isinstance(keyCode, bytes):
                 keyCode = bytes(keyCode, encoding='utf-8')
             os.write(self.__ptyFd, keyCode)

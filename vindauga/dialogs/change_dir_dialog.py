@@ -91,18 +91,14 @@ class ChangeDirDialog(Dialog):
             else:
                 return
             self.dirList.newDirectory(curDir)
-            if curDir and curDir[-1] == os.sep:
-                curDir = curDir[:-1]
-            self.dirInput.setData(curDir)
+            self.dirInput.setData(self._trimSeparator(curDir))
             self.dirInput.drawView()
             self.dirList.select()
             self.clearEvent(event)
         elif event.what == evBroadcast and event.message.command == cmDirFocused:
             if not (self.dirInput.state & sfSelected):
                 curDir = event.message.infoPtr.dir()
-                if curDir and curDir[-1] == os.sep:
-                    curDir = curDir[:-1]
-                self.dirInput.setData(curDir)
+                self.dirInput.setData(self._trimSeparator(curDir))
                 self.dirInput.drawView()
             self.clearEvent(event)
 
@@ -121,11 +117,7 @@ class ChangeDirDialog(Dialog):
             self.putEvent(event)
             return False
 
-        path = fexpand(path)
-        if path and path[-1] == os.sep:
-            path = path[:-1]
-
-        if self.changeDir(path):
+        if self.changeDir(fexpand(path)):
             messageBox(self.invalidText, mfError, (mfOKButton,))
             return False
         return True
@@ -135,10 +127,18 @@ class ChangeDirDialog(Dialog):
             curDir = getCurDir()
             self.dirList.newDirectory(curDir)
             if self.dirInput:
-                if curDir and curDir[-1] == os.sep:
-                    curDir = curDir[:-1]
-                self.dirInput.setData(curDir)
+                self.dirInput.setData(self._trimSeparator(curDir))
                 self.dirInput.drawView()
+
+    @staticmethod
+    def _trimSeparator(path: str) -> str:
+        """
+        Drop the trailing separator, except where it names a root: '/' or 'C:\\'
+        """
+        trimmed = path.rstrip(os.sep)
+        if not trimmed or trimmed.endswith(':'):
+            return path
+        return trimmed
 
     @staticmethod
     def changeDir(path: Union[str, pathlib.Path]) -> bool:

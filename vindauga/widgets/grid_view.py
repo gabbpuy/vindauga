@@ -115,7 +115,8 @@ class GridView(View):
         if column < self.leftColumn:
             self.leftColumn = column
         else:
-            while self.getColumnPosition(column + 1) > self.size.x:
+            # A column wider than the view stays at its left edge
+            while self.leftColumn < column and self.getColumnPosition(column + 1) > self.size.x:
                 self.leftColumn += 1
 
         self.focusedRow = row

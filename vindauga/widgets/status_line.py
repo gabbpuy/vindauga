@@ -4,6 +4,7 @@ from typing import Optional
 
 from vindauga.constants.command_codes import cmCommandSetChanged, hcNoContext
 from vindauga.constants.grow_flags import gfGrowLoY, gfGrowHiX, gfGrowHiY
+from vindauga.constants.keys import kbNoKey
 from vindauga.constants.event_codes import evBroadcast, evMouseDown, evMouseMove, evCommand, evKeyDown
 from vindauga.constants.option_flags import ofPreProcess
 from vindauga.utilities.text.string_utils import nameLength
@@ -122,12 +123,16 @@ class StatusLine(View):
             self.clearEvent(event)
             self.drawView()
         elif what == evKeyDown:
-            item = self._itemCodes.get(event.keyDown.keyCode)
+            keyCode = event.keyDown.keyCode
+            # Pasted text has no key code, and must not match items that have none either
+            item = self._itemCodes.get(keyCode) if keyCode != kbNoKey else None
             if item and self.commandEnabled(item.command):
                 e = Event(evCommand)
                 e.message.command = item.command
                 e.message.infoPtr = None
                 self.putEvent(e)
+                # The key has done its job: nobody else should see it
+                self.clearEvent(event)
                 self.drawView()
                 return
         elif what == evBroadcast:

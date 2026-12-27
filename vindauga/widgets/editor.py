@@ -177,15 +177,7 @@ class Editor(View):
         if self.encoding == Encoding.encSingleByte:
             return self.bufChar(pos - 1)
 
-        # For string buffer, get characters before position
-        length = min(pos, 4)  # Max UTF-8 char length
-        chars = []
-
-        for i in range(length):
-            if pos - length + i >= 0:
-                chars.append(self.bufChar(pos - length + i))
-
-        return ''.join(chars)
+        return self._bufSlice(max(pos - 4, 0), pos)  # Enough for one character
 
     def bufChars(self, pos: int) -> str:
         """
@@ -194,13 +186,45 @@ class Editor(View):
         if self.encoding == Encoding.encSingleByte:
             return self.bufChar(pos)
 
-        # Get remaining buffer length from position
-        remaining = min(self.bufLen - pos, 32)  # Reasonable chunk for Text methods
-        chars = []
-        for i in range(remaining):
-            if pos + i < self.bufLen:
-                chars.append(self.bufChar(pos + i))
-        return ''.join(chars)
+        return self._bufSlice(pos, pos + 32)  # Reasonable chunk for Text methods
+
+    def _bufSlice(self, start: int, end: int) -> str:
+        """
+        The characters from logical position `start` up to `end`, or the end of
+        the text, read around the gap
+        """
+        end = min(end, self.bufLen)
+        if start >= end:
+            return ''
+        gap = self.curPtr
+        if end <= gap:
+            return self.buffer[start:end]
+        if start >= gap:
+            return self.buffer[start + self.gapLen:end + self.gapLen]
+        return self.buffer[start:gap] + self.buffer[gap + self.gapLen:end + self.gapLen]
+
+    def _findNewline(self, pos: int) -> int:
+        """
+        Position of the first '\\n' at or after `pos`, or -1
+        """
+        if pos < self.curPtr:
+            i = self.buffer.find('\n', pos, self.curPtr)
+            if i >= 0:
+                return i
+            pos = self.curPtr
+        i = self.buffer.find('\n', pos + self.gapLen, self.bufLen + self.gapLen)
+        return i - self.gapLen if i >= 0 else -1
+
+    def _rfindNewline(self, pos: int) -> int:
+        """
+        Position of the last '\\n' before `pos`, or -1
+        """
+        if pos > self.curPtr:
+            i = self.buffer.rfind('\n', self.curPtr + self.gapLen, pos + self.gapLen)
+            if i >= 0:
+                return i - self.gapLen
+            pos = self.curPtr
+        return self.buffer.rfind('\n', 0, pos)
 
     def bufChar(self, pos: int) -> str:
         """
@@ -224,10 +248,14 @@ class Editor(View):
         self.update(ufView)
 
     def charPos(self, p: int, target: int) -> int:
+        text = self._bufSlice(p, target)
+        if text.isascii() and text.isprintable():
+            # One column each
+            return len(text)
+
         pos = 0
-        while p < target:
-            pos += self._charColumns(self.bufChar(p), pos)
-            p += 1
+        for char in text:
+            pos += self._charColumns(char, pos)
         return pos
 
     def charPtr(self, p: int, target: int):
@@ -364,10 +392,20 @@ class Editor(View):
                 b = DrawBuffer()
                 # Format from column 0, then show the part scrolled into view
                 width = self.delta.x + self.size.x
+                # A line ending left of the view shows only its fill colour, so
+                # format no further than its text could possibly reach
+                reach = (self.lineEnd(linePtr) - linePtr) * max(self.tabSize, 2) + 1
+                if reach <= self.delta.x:
+                    width = reach
                 b.data.extend(ScreenCell() for _ in range(width - len(b.data)))
                 self.formatLine(b, linePtr, width, color)
                 visible = b.data[self.delta.x:width]
-                if visible and visible[0]._ch.is_wide_char_trail():
+                if reach <= self.delta.x:
+                    fill = b.data[width - 1].attr
+                    visible = [ScreenCell() for _ in range(self.size.x)]
+                    for cell in visible:
+                        set_cell(cell, ' ', fill)
+                elif visible and visible[0]._ch.is_wide_char_trail():
                     # Scrolled halfway through a wide character
                     attr = visible[0].attr
                     visible[0] = ScreenCell()
@@ -523,18 +561,9 @@ class Editor(View):
                 self.delta.y = self.curPos.y
 
         if length > 0:
-            # Simple insertion: just overwrite part of gap with new text
+            # Write over the start of the gap; its end holds the text Undo restores
             text_to_insert = p[offset:offset + length]
-
-            # Insert text by reconstructing string (simple approach)
-            before = self.buffer[:self.curPtr]
-            gap_end = self.curPtr + self.gapLen
-            after = self.buffer[gap_end:]
-
-            new_gap_len = self.gapLen - length
-            remaining_gap = '\x00' * new_gap_len if new_gap_len > 0 else ''
-
-            self.buffer = before + text_to_insert + remaining_gap + after
+            self.buffer = self.buffer[:self.curPtr] + text_to_insert + self.buffer[self.curPtr + length:]
 
             self.gapLen -= length
             self.bufLen += length
@@ -659,6 +688,10 @@ class Editor(View):
             self.update(ufView)
 
     def search(self, findStr: str, opts: int):
+        if not findStr:
+            # It would match everywhere, and Replace All would never end
+            return False
+
         pos = self.curPtr
         done = False
 
@@ -845,6 +878,18 @@ class Editor(View):
         self.overwrite = not self.overwrite
         self.setState(sfCursorIns, not self.getState(sfCursorIns))
 
+    def toggleEncoding(self):
+        """
+        Switch between drawing combining marks with the character before them
+        and drawing single code points
+        """
+        if self.encoding == Encoding.encDefault:
+            self.encoding = Encoding.encSingleByte
+        else:
+            self.encoding = Encoding.encDefault
+        self.curPos.x = self.charPos(self.lineStart(self.curPtr), self.curPtr)
+        self.update(ufView)
+
     def trackCursor(self, center: bool):
         if center:
             self.scrollTo(self.curPos.x - self.size.x + 1,
@@ -892,16 +937,20 @@ class Editor(View):
         return self.isValid
 
     def lineStart(self, pos: int) -> int:
-        while pos > 0:
-            pos = self.prevChar(pos)
-            if self.bufChar(pos) == '\n':
-                return self.nextChar(pos)
-        return 0
+        return self._rfindNewline(min(pos, self.bufLen)) + 1
 
     def lineEnd(self, pos: int) -> int:
-        while pos < self.bufLen and self.bufChar(pos) != '\n':
-            pos = self.nextChar(pos)
-        return pos
+        """
+        Position of the next '\\n' or '\\r\\n', or the end of the text
+        """
+        if pos >= self.bufLen:
+            return pos
+        i = self._findNewline(pos)
+        if i < 0:
+            return self.bufLen
+        if i > pos and self.bufChar(i - 1) == '\r':
+            return i - 1
+        return i
 
     def detectEol(self):
         for p in range(self.bufLen):
@@ -1009,18 +1058,17 @@ class Editor(View):
             newSize = self.bufSize + 128
 
         if newSize > self.bufSize:
-            # For string-based gap buffer, reconstruct with larger gap
-            # Get text before gap and after gap
+            # For string-based gap buffer, reconstruct with larger gap.
+            # The deleted text Undo restores sits at the end of the gap and
+            # stays with the text after it.
             before_gap = self.buffer[:self.curPtr]
-            after_gap_start = self.curPtr + self.gapLen
-            after_gap = self.buffer[after_gap_start:] if after_gap_start < len(self.buffer) else ''
+            kept = self.buffer[self.curPtr + self.gapLen - self.delCount:]
 
-            # Calculate new gap size
             new_gap_len = newSize - self.bufLen
-            gap_chars = '\x00' * new_gap_len  # Use null chars for gap
+            gap_chars = '\x00' * (new_gap_len - self.delCount)  # Use null chars for gap
 
             # Reconstruct buffer with larger gap
-            self.buffer = before_gap + gap_chars + after_gap
+            self.buffer = before_gap + gap_chars + kept
             self.gapLen = new_gap_len
 
         return True

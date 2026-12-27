@@ -7,6 +7,7 @@ import logging
 from .attribute_pair import AttributePair
 from .colour_bios import ColourBIOS
 from .desired_colour import DesiredColour, ColourType
+from .conversions import BIOS_to_XTerm16
 from .palettes import get_bios_rgb, get_xterm256_rgb
 from .style_mask import StyleMask
 
@@ -101,8 +102,8 @@ class ColourAttribute:
         if fg.is_rgb():
             fg_rgb = fg.as_rgb()
         elif fg.is_bios():
-            bios_idx = int(fg.as_bios())
-            fg_rgb = get_bios_rgb(bios_idx)
+            # The palette is in ANSI order, not BIOS order
+            fg_rgb = get_bios_rgb(BIOS_to_XTerm16(fg.as_bios()))
         elif fg.is_xterm():
             xterm_idx = int(fg.as_xterm())
             fg_rgb = get_xterm256_rgb(xterm_idx)
@@ -113,8 +114,8 @@ class ColourAttribute:
         if bg.is_rgb():
             bg_rgb = bg.as_rgb()
         elif bg.is_bios():
-            bios_idx = int(bg.as_bios())
-            bg_rgb = get_bios_rgb(bios_idx)
+            # The palette is in ANSI order, not BIOS order
+            bg_rgb = get_bios_rgb(BIOS_to_XTerm16(bg.as_bios()))
         elif bg.is_xterm():
             xterm_idx = int(bg.as_xterm())
             bg_rgb = get_xterm256_rgb(xterm_idx)

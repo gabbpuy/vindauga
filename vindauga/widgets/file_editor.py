@@ -2,6 +2,7 @@
 import logging
 import os
 from pathlib import Path
+import shutil
 from typing import Optional, Union, IO
 
 from vindauga.constants.command_codes import *
@@ -27,6 +28,9 @@ class FileEditor(Editor):
     def __init__(self, bounds: Rect, hScrollBar: ScrollBar, vScrollBar: ScrollBar, indicator: Optional[Indicator],
                  filename: Optional[Union[str, Path]]):
         super().__init__(bounds, hScrollBar, vScrollBar, indicator, 0)
+
+        # The editor holds '\n' line breaks; this is what saving writes
+        self.lineEnding = os.linesep
 
         if not filename:
             self.fileName = ''
@@ -56,20 +60,28 @@ class FileEditor(Editor):
 
     def loadFile(self):
         try:
-            with open(self.fileName, 'rt', encoding='utf-8') as f:
+            with open(self.fileName, 'rt', encoding='utf-8', newline='') as f:
                 content = f.read()
-        except OSError:
-            logger.exception('Load File')
+        except FileNotFoundError:
+            # A new file
             self.setBufLen(0)
             return True
-        except UnicodeDecodeError:
+        except (OSError, UnicodeDecodeError):
             logger.exception('Load File')
             self.setBufLen(0)
             Editor.editorDialog(edReadError, self.fileName)
             return False
 
+        crlf = content.count('\r\n')
+        if crlf > content.count('\n') - crlf:
+            self.lineEnding = '\r\n'
+        elif '\n' in content:
+            self.lineEnding = '\n'
+        elif '\r' in content:
+            self.lineEnding = '\r'
+
         # Read file content as string - matches new Editor string buffer
-        self.buffer = content
+        self.buffer = content.replace('\r\n', '\n').replace('\r', '\n')
         self.setBufLen(len(self.buffer))
         return True
 
@@ -83,8 +95,7 @@ class FileEditor(Editor):
 
         result, data = Editor.editorDialog(edSaveAs, self.fileName)
         if result != cmCancel:
-            self.fileName = data
-            fexpand(self.fileName)
+            self.fileName = fexpand(data) if data else ''
             message(self.owner, evBroadcast, cmUpdateTitle, None)
             res = self.saveFile()
             if self.isClipboard():
@@ -93,26 +104,24 @@ class FileEditor(Editor):
 
 
     def saveFile(self):
+        gapEnd = self.curPtr + self.gapLen
+        content = self.buffer[:self.curPtr] + self.buffer[gapEnd:gapEnd + self.bufLen - self.curPtr]
+        if self.lineEnding != '\n':
+            content = content.replace('\r\n', '\n').replace('\n', self.lineEnding)
+
         try:
-            if self.editorFlags & efBackupFiles:
+            # Encode first: a failure here must not leave the file truncated
+            data = content.encode('utf-8')
+            if self.editorFlags & efBackupFiles and os.path.exists(self.fileName):
                 backupName = f'{self.fileName}{self.backupExt}'
-                if os.path.exists(backupName):
+                if os.path.lexists(backupName):
                     os.unlink(backupName)
-                os.rename(self.fileName, backupName)
-        except FileNotFoundError:
-            pass
+                # A copy, so that the file keeps its permissions and links
+                shutil.copy2(self.fileName, backupName)
 
-        try:
-            with open(self.fileName, 'wt', encoding='utf-8') as f:
-                # Write content before gap
-                before_gap = self.buffer[:self.curPtr]
-                f.write(before_gap)
-
-                # Write content after gap
-                after_gap_start = self.curPtr + self.gapLen
-                after_gap = self.buffer[after_gap_start:after_gap_start + (self.bufLen - self.curPtr)]
-                f.write(after_gap)
-        except Exception as e:
+            with open(self.fileName, 'wb') as f:
+                f.write(data)
+        except (OSError, UnicodeError):
             logger.exception('saveFile')
             Editor.editorDialog(edCreateError, self.fileName)
             return False

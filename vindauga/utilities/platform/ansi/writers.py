@@ -105,10 +105,11 @@ def write_attributes(attribute: TermAttribute, last_attribute: TermAttribute) ->
     if len(parts) == 1:  # Only CSI, no changes
         return ''
     
-    if parts[-1] == ';':
-        parts[-1] = 'm'
-    elif parts[-1] == CSI:
+    if parts[-1] == CSI:
         # Remove trailing CSI if no attributes were written after it
         parts.pop()
+    elif parts[-1].endswith(';'):
+        # The default colours are written as '39;' and '49;', with the separator attached
+        parts[-1] = parts[-1][:-1] + 'm'
     
     return ''.join(parts)

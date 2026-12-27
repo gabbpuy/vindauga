@@ -1,6 +1,5 @@
 # -*- coding: utf-8-*-
 from __future__ import annotations
-import copy
 from dataclasses import dataclass
 from enum import Enum, auto
 from itertools import cycle, islice
@@ -10,11 +9,12 @@ from typing import Optional, List, Any
 from vindauga.constants.command_codes import cmCancel, hcNoContext, cmReleasedFocus, cmLoseFocus
 from vindauga.constants.event_codes import positionalEvents, focusedEvents, evNothing, evMouseDown
 from vindauga.constants.option_flags import (ofSelectable, ofPreProcess, ofPostProcess, ofBuffered, ofValidate,
-                                             ofCenterY, ofCenterX)
+                                             ofCenterY, ofCenterX, ofTopSelect)
 from vindauga.constants.state_flags import (sfVisible, sfActive, sfSelected, sfFocused, sfDragging, sfDisabled, sfModal,
                                             sfExposed)
 from vindauga.events.event import Event
 
+from .command_set import CommandSet
 from .point import Point
 from .rect import Rect
 from .screen import Screen
@@ -157,7 +157,8 @@ class Group(View):
         saveOwner = v.owner
         saveTopView = View.TheTopView
         saveCurrent = self.current
-        saveCommands = copy.copy(self.getCommands())
+        # A copy of the set itself: the current one is changed in place
+        saveCommands = CommandSet(self.getCommands())
 
         View.TheTopView = v
         v.options &= ~ofSelectable
@@ -206,18 +207,16 @@ class Group(View):
         self.forEach(self.doAwaken, None)
 
     def resetCurrent(self):
-        # Keep the existing current view as long as it's still visible --
-        # only pick a new one (via firstMatch) if there is no current view,
-        # or it's no longer visible. `setCurrent()` already has its own
-        # guard against changing focus while the group can't give it up
-        # (via valid(cmLoseFocus)); resetCurrent() must not unconditionally
-        # re-pick a "current" view every time any view becomes visible, or
-        # simply creating an unrelated new window silently steals focus
-        # away from whatever window was already active.
-        if self.current is not None and (self.current.state & sfVisible):
-            self.setCurrent(self.current, self.normalSelect)
-        else:
-            self.setCurrent(self.firstMatch(sfVisible, ofSelectable), self.normalSelect)
+        # Keep the existing current view while it is visible, so that showing
+        # some other view does not take the focus from it. A window
+        # (ofTopSelect) at the front is the exception: it is always the current
+        # one, or it could be seen but not used. A modal view keeps the focus.
+        # `setCurrent()` does nothing if the current view can't give it up.
+        top = self.firstMatch(sfVisible, ofSelectable)
+        current = self.current
+        if (current is None or not current.state & sfVisible or
+                (top is not None and top.options & ofTopSelect and not current.state & sfModal)):
+            self.setCurrent(top, self.normalSelect)
 
     def setCurrent(self, view: View, mode: int):
         if self.current is view:

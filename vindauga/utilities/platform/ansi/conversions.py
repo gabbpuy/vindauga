@@ -3,9 +3,10 @@ import logging
 from typing import Callable
 
 from vindauga.utilities.colours.colour_attribute import ColourAttribute, get_style, get_fore, get_back
-from vindauga.utilities.colours.conversions import BIOS_to_XTerm16, XTerm256toXTerm16, RGB_toXTerm16
+from vindauga.utilities.colours.conversions import BIOS_to_XTerm16, XTerm256toXTerm16, RGB_toXTerm16, RGB_toXTerm256
 from vindauga.utilities.colours.style_mask import StyleMask
 from vindauga.utilities.colours.desired_colour import DesiredColour
+from vindauga.utilities.colours.palettes import VGA_PALETTE
 
 from .attribute import TermAttribute
 from .colour import TermColour, TermColourTypes
@@ -77,15 +78,17 @@ def convert_indexed256(colour: DesiredColour, termcap: TermCap, is_fg: bool) -> 
         idx = int(colour.as_xterm())
         return ColourConversionReturn(TermColour(TermColourTypes.Indexed, idx))
     elif colour.is_rgb():
-        idx = RGB_toXTerm16(*tuple(colour.as_rgb()))
+        idx = RGB_toXTerm256(colour.as_rgb())
         return ColourConversionReturn(TermColour(TermColourTypes.Indexed, idx))
     return convert_indexed16(colour, termcap, is_fg)
 
 
 def convert_direct(colour: DesiredColour, termcap: TermCap, is_fg: bool) -> ColourConversionReturn:
-    if colour.is_rgb():
-        rgb = colour.as_rgb()
-        return ColourConversionReturn(TermColour(TermColourTypes.RGB, rgb))
+    if colour.is_bios():
+        # Send exact values, so the terminal's theme cannot change the 16 standard colours
+        return ColourConversionReturn(TermColour.rgb(*VGA_PALETTE[int(colour.as_bios())]))
+    elif colour.is_rgb():
+        return ColourConversionReturn(TermColour.rgb(*colour.as_rgb()))
     return convert_indexed256(colour, termcap, is_fg)
 
 

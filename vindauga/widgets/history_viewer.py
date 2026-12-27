@@ -24,7 +24,7 @@ class HistoryViewer(ListViewer):
         self.setRange(historyCount(historyId))
         if self._range > 1:
             self.focusItem(1)
-        self.hScrollBar.setRange(0, self.historyWidth() - self.size.x - 3)
+        self.hScrollBar.setRange(0, self.historyWidth() - self.size.x + 1)
 
     def getPalette(self) -> Palette:
         palette = Palette(self.cpHistoryViewer)

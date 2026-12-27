@@ -118,6 +118,7 @@ class ScrollBar(View):
 
                     if i != p:
                         self.drawPos(i)
+                        p = i
 
                     done = not (self.mouseEvent(event, evMouseMove))
 
@@ -125,6 +126,8 @@ class ScrollBar(View):
                     s -= 2
                     self.setValue(((((p - 1) * (self.maxVal - self.minVal) +
                                      (s >> 1)) // s) + self.minVal))
+                    # Put the thumb where the value says, which may be unchanged
+                    self.drawView()
 
             self.clearEvent(event)
         elif what == evKeyDown:

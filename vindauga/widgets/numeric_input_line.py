@@ -92,7 +92,13 @@ class NumericInputLine(InputLine):
         return False
 
     def setData(self, value: Union[int, float]):
-        if self.inputType == NumericInputType.FloatingPoint:
+        if isinstance(value, DataRecord):
+            # As returned by getData()
+            value = value.value
+
+        if value is None or isinstance(value, str):
+            v = value or ''
+        elif self.inputType == NumericInputType.FloatingPoint:
             v = f'{value:.2f}'
         else:
             v = str(value)

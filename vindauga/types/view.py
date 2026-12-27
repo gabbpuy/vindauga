@@ -147,6 +147,14 @@ class View(VindaugaObject):
         return p
 
     @staticmethod
+    def _asCommandSet(commands: Union[CommandSet, Set]) -> CommandSet:
+        if isinstance(commands, CommandSet):
+            return commands
+        commandSet = CommandSet()
+        commandSet.cmds = set(commands)
+        return commandSet
+
+    @staticmethod
     def commandEnabled(command: int) -> bool:
         # `curCommandSet` (see initCommands()) only tracks the ~256 standard
         # TV command codes; application-defined commands above that range
@@ -162,6 +170,7 @@ class View(VindaugaObject):
 
         :param commands: Commands to to disable
         """
+        commands = View._asCommandSet(commands)
         View.commandSetChanged = View.commandSetChanged or (View.curCommandSet & commands)
         View.curCommandSet.disableCmd(commands)
 
@@ -182,6 +191,7 @@ class View(VindaugaObject):
 
         :param commands: Commands to enable
         """
+        commands = View._asCommandSet(commands)
         View.commandSetChanged = View.commandSetChanged or (View.curCommandSet & commands) != commands
         View.curCommandSet.enableCmd(commands)
 
@@ -210,6 +220,7 @@ class View(VindaugaObject):
 
         :param commands: Commands to set
         """
+        commands = View._asCommandSet(commands)
         View.commandSetChanged = View.commandSetChanged or View.curCommandSet != commands
         View.curCommandSet = commands
 

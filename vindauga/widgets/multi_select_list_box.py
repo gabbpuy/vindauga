@@ -77,3 +77,13 @@ class MultiSelectListBox(ListBox):
         rec.items = self._items
         rec.selection = tuple(self.selectedItems)
         return rec
+
+    def setData(self, record: ListBoxRec):
+        if isinstance(record.selection, int):
+            # A focused item only: nothing is ticked
+            self.selectedItems = set()
+            super().setData(record)
+            return
+        self.newList(record.items)
+        self.selectedItems = set(record.selection)
+        self.drawView()

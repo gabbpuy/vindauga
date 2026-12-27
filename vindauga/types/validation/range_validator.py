@@ -41,15 +41,24 @@ class RangeValidator(Validator):
             pass
         return False
 
-    def transfer(self, item, args, operation: int):
-        if self.options & voTransfer:
-            if operation == vtGetData:
-                try:
-                    int(item)
-                    return False
-                except ValueError:
-                    return True
-            if operation == vtSetData:
-                return str(args)
-        else:
+    def transfer(self, item, args, operation: int) -> bool:
+        """
+        With `voTransfer` set, exchange the field with a number instead of text
+
+        :param item: The field's text; its list of characters for `vtSetData`
+        :param args: The record to fill for `vtGetData`, the number for `vtSetData`
+        :return: True if the data was transferred
+        """
+        if not self.options & voTransfer:
             return False
+        if operation == vtGetData:
+            try:
+                args.value = int(item)
+            except ValueError:
+                # Not a number: hand back the text
+                return False
+            return True
+        if operation == vtSetData and args is not None:
+            item[:] = str(args)
+            return True
+        return False

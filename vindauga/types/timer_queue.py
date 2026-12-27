@@ -18,11 +18,12 @@ def systemTimeMs():
     return systemInterface.getTickCount() * (1000 / systemInterface.TICKS_PER_SECOND)
 
 
-@dataclass
+# Timers are told apart by identity: two set alike are still two timers
+@dataclass(eq=False)
 class Timer:
     expiresAt: int = 0
     period: int = 0
-    collectId = []
+    collectId: int = 0
 
 
 class TimerQueue:
@@ -51,7 +52,8 @@ class TimerQueue:
 
     @staticmethod
     def calcNextExpiresAt(expiresAt, now, period) -> int:
-        return (1 + (now - expiresAt + period) / period) * period + expiresAt - period
+        # Whole periods, so that handling one late does not move the later ones
+        return (1 + (now - expiresAt + period) // period) * period + expiresAt - period
 
     def collectExpiredTimers(self, callback: Callable, *callbackArgs):
         collectId = time.time_ns()
@@ -61,26 +63,19 @@ class TimerQueue:
         # already expired the instant it was created.
         now = self.getTimeMs()
 
-        removals = []
-        for timer in self.timers:
-            if timer.collectId or now < timer.expiresAt:
+        for timer in list(self.timers):
+            # An earlier callback may have killed it
+            if timer not in self.timers or timer.collectId or now < timer.expiresAt:
                 continue
             if timer.period > 0:
                 # Recurring timer: reschedule for the next period.
                 timer.collectId = collectId
                 timer.expiresAt = TimerQueue.calcNextExpiresAt(timer.expiresAt, now, timer.period)
             else:
-                # One-shot timer (period <= 0): fire once, then remove it.
-                # `period >= 0` here previously treated a one-shot timer
-                # (period == 0) as recurring without ever advancing its
-                # expiresAt, so it fired again on every subsequent idle
-                # cycle forever instead of firing once.
-                removals.append(timer)
+                # One-shot timer (period <= 0): fire once. It leaves the queue
+                # first, so the callback may kill it.
+                self.timers.remove(timer)
             callback(timer, *callbackArgs)
-
-        for timer in removals:
-            self.timers.remove(timer)
-            del timer
 
         for timer in self.timers:
             if timer.collectId == collectId:

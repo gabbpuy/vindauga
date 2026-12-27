@@ -22,7 +22,9 @@ class TermCap:
         term = os.getenv('TERM', None)
         
         if colour_term in ('truecolor', '24bit'):
-            colours = TermCapColours.Direct
+            # GNU screen (which sets STY) hands on the outer terminal's COLORTERM,
+            # but versions before 5 cannot read RGB colour codes
+            colours = TermCapColours.Indexed256 if os.getenv('STY') else TermCapColours.Direct
         else:
             _colours = display_adapter.get_colour_count()
             if _colours >= 256**3:

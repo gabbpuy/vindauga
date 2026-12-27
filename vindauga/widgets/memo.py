@@ -49,6 +49,9 @@ class Memo(Editor):
         return rec
 
     def setData(self, rec: MemoData):
+        if isinstance(rec, DataRecord):
+            # As returned by getData()
+            rec = rec.value
         # Use string directly now instead of BufferArray
         self.buffer = rec.buffer
         self.setBufLen(rec.length)

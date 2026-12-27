@@ -21,6 +21,10 @@ class Text:
         """
         Returns the display width of text using wcwidth.
         """
+        if text.isascii() and text.isprintable():
+            # One column each, and much the most common text there is
+            return len(text)
+
         try:
             return wcwidth.wcswidth(text) or 0
         except ImportError:

@@ -71,5 +71,5 @@ class MultiCheckBoxes(Cluster):
         self._value = ((self._value & ~(flo << (item * fhi))) | (curState << (item * fhi)))
 
     def setData(self, p):
-        self._value = p
+        self._value = p.value if isinstance(p, DataRecord) else p
         self.drawView()

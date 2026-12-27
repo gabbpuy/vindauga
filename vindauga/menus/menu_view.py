@@ -275,7 +275,7 @@ class MenuView(View):
         elif cta in {keys.kbLeft, keys.kbRight}:
             if not self._parentMenu:
                 self.__trackKey(cta == keys.kbRight)
-            elif cta == keys.kbRight and not self._current.command:
+            elif cta == keys.kbRight and not (self._current and self._current.command):
                 action = MenuAction.doSelect
             else:
                 action = MenuAction.doReturn

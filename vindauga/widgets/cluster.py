@@ -218,7 +218,8 @@ class Cluster(View):
                 self.options &= ~ofSelectable
 
     def setData(self, rec: DataRecord):
-        self._value = rec
+        # Takes what getData() returns, or the bare value
+        self._value = rec.value if isinstance(rec, DataRecord) else rec
         self.drawView()
 
     def setState(self, state: int, enable: bool):

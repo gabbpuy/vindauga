@@ -230,11 +230,13 @@ class InputLine(View):
         if self.validator:
             if not self.validator.isValidInput(value, False):
                 return False
-        if not self.state & sfCursorIns:
-            self.__deleteSelect()
-        length = len(self.current.data)
-        if ((not self.state & sfCursorIns and length < self.maxLen) or
-                (self.state & sfCursorIns and self.current.pos < self.maxLen)):
+        hadSelection = self.current.selStart < self.current.selEnd
+        self.__deleteSelect()
+        # In overwrite mode (the block cursor) a character replaces the one under it
+        if self.state & sfCursorIns and not hadSelection and self.current.pos < len(self.current.data):
+            del self.current.data[self.current.pos]
+
+        if len(self.current.data) < self.maxLen:
             if self.current.firstPos > self.current.pos:
                 self.current.firstPos = self.current.pos
             self.current.data.insert(self.current.pos, value)
@@ -260,6 +262,10 @@ class InputLine(View):
         self.makeVisible()
 
     def setData(self, rec):
+        if isinstance(rec, DataRecord):
+            # As returned by getData()
+            rec = rec.value
+
         if not self.validator or not self.validator.transfer(self.current.data, rec, vtSetData):
             if isinstance(rec, str):
                 self.current.data = list(rec)
