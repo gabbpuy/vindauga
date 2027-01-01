@@ -11,7 +11,10 @@ from unittest.mock import Mock, patch
 from vindauga.utilities.colours.attribute_pair import AttributePair
 from vindauga.utilities.colours.colour_attribute import ColourAttribute
 from vindauga.types.draw_buffer import DrawBuffer
+from vindauga.types.group import Group
+from vindauga.types.rect import Rect
 from vindauga.types.screen import Screen
+from vindauga.types.view import View
 
 
 class TestDrawBufferTypeNormalization(unittest.TestCase):
@@ -39,6 +42,23 @@ class TestDrawBufferTypeNormalization(unittest.TestCase):
         self.attr_pair = AttributePair(0x1234)
         self.color_attr = ColourAttribute.from_bios(0x71)
         self.int_attr = 0x17
+
+    def test_repeated_rows_have_independent_cells(self):
+        bounds = Rect(0, 0, 2, 2)
+        owner = Group(bounds)
+        owner.lockFlag = 1
+        owner.buffer = [None] * 4
+        view = View(bounds)
+        view.owner = owner
+        owner.children.append(view)
+        self.buffer.moveChar(0, '*', self.color_attr, 2)
+        view.writeLine(0, 0, 2, 2, self.buffer)
+
+        self.buffer[0].char = 'x'
+        owner.buffer[0].char = 'y'
+        self.assertEqual([cell.char for cell in owner.buffer], ['y', '*', '*', '*'])
+        self.assertIsNot(owner.buffer[0].attr, self.buffer[0].attr)
+        self.assertIsNot(owner.buffer[0].attr, owner.buffer[2].attr)
 
     def test_normalize_attribute_with_attribute_pair(self):
         """

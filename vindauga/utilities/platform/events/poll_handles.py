@@ -82,7 +82,8 @@ else:
             return
         
         try:
-            r, _w, _x = select.select(valid_fds, [], [], timeout_ms / 1000.0)
+            timeout = None if timeout_ms < 0 else timeout_ms / 1000.0
+            r, _w, _x = select.select(valid_fds, [], [], timeout)
         except OSError:
             for i in range(len(fds)):
                 states[i] = PollState.Disconnect

@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
-import copy
 import itertools
 import logging
 import sys
@@ -1448,7 +1447,7 @@ class View(VindaugaObject):
         # Use individual assignments instead of slice assignment to avoid buffer size corruption
         for i in range(width):
             if poff + i < len(pOwner.buffer) and soff + i < len(self.savedBuffer):
-                pOwner.buffer[poff + i] = copy.deepcopy(self.savedBuffer[soff + i])
+                pOwner.buffer[poff + i] = self.savedBuffer[soff + i].copy()
 
     def __paintWithShadow(self, context, view: View, left: int, right: int):
         width = right - left
@@ -1457,7 +1456,7 @@ class View(VindaugaObject):
         src = itertools.islice(self.savedBuffer, start, start + width)
         for offset, d in enumerate(src):
             # Create shadow cell - keep character, set shadow attribute
-            shadow_cell: ScreenCell = copy.deepcopy(d)
+            shadow_cell: ScreenCell = d.copy()
             # special handling for the wallpaper character...
             if shadow_cell.char == '▄':
                 shadow_cell.char = '▒'

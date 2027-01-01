@@ -201,7 +201,7 @@ class Program(Group):
             event.setFrom(Program.pending)
             Program.pending.what = evNothing
         else:
-            event_queue.waitForEvents(10)  # Reasonable timeout for event processing
+            event_queue.waitForEvents(self.eventWaitTimeout())
             event.getMouseEvent()
 
             if event.what == evNothing:
