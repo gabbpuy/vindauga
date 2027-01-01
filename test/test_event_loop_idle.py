@@ -6,6 +6,7 @@ from vindauga.events.event import Event
 from vindauga.events.event_queue import event_queue
 from vindauga.constants.event_codes import evNothing, evKeyDown, evMouseDown
 from vindauga.constants.keys import kbEnter
+from vindauga.types.timer_queue import TimerQueue
 from vindauga.widgets.program import Program
 
 
@@ -38,6 +39,24 @@ class TestEventLoopIdle(unittest.TestCase):
                 self.assertEqual(event.what, evNothing)
 
         self.assertEqual(self.idle_calls, 3)
+
+    def test_wait_respects_idle_timeout_and_earliest_timer(self):
+        timers = TimerQueue(lambda: 0)
+        with patch.object(Program, 'timerQueue', timers), \
+                patch.object(event_queue, 'waitForEvents') as wait, \
+                patch.object(event_queue, 'getMouseEvent'), \
+                patch.object(event_queue, 'getKeyEvent'):
+            self.program.getEvent(Event(evNothing))
+            wait.assert_called_with(self.program.eventTimeoutMs)
+            self.program.eventTimeoutMs = 80
+            self.program.getEvent(Event(evNothing))
+            wait.assert_called_with(80)
+            timers.setTimer(4, 0)
+            self.program.getEvent(Event(evNothing))
+            wait.assert_called_with(4)
+            timers.setTimer(0, 0)
+            self.program.getEvent(Event(evNothing))
+            wait.assert_called_with(0)
 
     def test_idle_not_called_when_key_event_available(self):
         def fakeGetKeyEvent(event):
